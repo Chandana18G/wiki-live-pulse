@@ -1,0 +1,5 @@
+streamlit>=1.50
+pandas>=2.2
+altair>=5.4
+google-cloud-bigquery>=3.25
+db-dtypes>=1.3

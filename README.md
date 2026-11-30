@@ -1,5 +1,7 @@
 # Wikipedia Live Pulse
 
+[![tests](https://github.com/Chandana18G/wiki-live-pulse/actions/workflows/tests.yml/badge.svg)](https://github.com/Chandana18G/wiki-live-pulse/actions/workflows/tests.yml)
+
 Real-time analytics of Wikipedia edits on Google Cloud Platform.
 Course project for *Cloud Computing and Data Architectures*, 2026.
 
@@ -30,19 +32,23 @@ Wikipedia EventStreams (SSE)
 | Gold | `wiki.gold_bot_share_hourly` | Chart 2: bot share per hour |
 | Gold | `wiki.gold_top_pages_1h` | Chart 3: top 10 articles in the last hour |
 | Gold | `wiki.gold_spikes` | z-score per minute vs previous 60 minutes, spike if z > 3 |
+| Gold (batch) | `wiki.gold_hourly_history` | Edits per hour over the last days (PySpark job on Dataproc Serverless, default 30 days) |
+| Gold (batch) | `wiki.gold_wiki_daily` | Edits per wiki and day (same job) |
 
 ## Repository layout
 
-| Folder | Content | Status |
-|---|---|---|
-| `producer/` | Reads the stream, publishes to Pub/Sub | done, tested |
-| `processor/` | Pub/Sub → BigQuery bronze + silver | done, tested locally |
-| `sql/` | Table DDL and gold views | done |
-| `infra/` | `setup.sh`, `deploy.sh`, `teardown.sh` | done |
-| `dashboard/` | Streamlit app | next (Dinesh) |
-| `tests/` | Unit tests for transform and processor | 11 tests passing |
-| `scripts/` | Access test, peek subscriber | done |
-| `data/sample/` | 50 real sample events | done |
+| Folder | Content |
+|---|---|
+| `producer/` | Reads the stream, publishes to Pub/Sub |
+| `processor/` | Pub/Sub → BigQuery bronze + silver |
+| `sql/` | Table DDL, gold views, `03_history.sql` (SQL alternative to the history job) |
+| `dashboard/` | Streamlit dashboard (Cloud Run); `DEMO_MODE=1` runs it without GCP |
+| `batch/` | PySpark history job for Dataproc Serverless + `run_history.sh` |
+| `infra/` | `setup.sh`, `deploy.sh`, `teardown.sh` |
+| `tests/` | Unit tests (transform, processor, dashboard, history job) |
+| `.github/workflows/` | CI: runs `pytest` on every push and pull request to `main` |
+| `scripts/` | Access test, peek subscriber |
+| `data/sample/` | 50 real sample events |
 
 ## Deploy to GCP (from Google Cloud Shell, no local installs)
 
@@ -52,42 +58,70 @@ Wikipedia EventStreams (SSE)
    gcloud config set project <YOUR_PROJECT_ID>
    bash infra/setup.sh
    ```
-   This enables the APIs, creates the Pub/Sub topic and subscription, the BigQuery
-   dataset, tables and views, the image repository and one service account per component.
-3. Build and deploy both containers (Cloud Build builds the images, no local Docker needed):
+   This enables the APIs (incl. Dataproc), creates the Pub/Sub topic and subscription, the
+   BigQuery dataset, tables and views, the image repository, one service account per
+   component (`wiki-producer`, `wiki-processor`, `wiki-dashboard`), and the temp bucket for
+   the history job. It is safe to run again.
+3. Build and deploy producer, processor and dashboard (Cloud Build builds the images, no local Docker needed):
    ```bash
-   bash infra/deploy.sh
+   bash infra/deploy.sh                 # or only some: bash infra/deploy.sh dashboard
    ```
 4. Check that data arrives (wait a minute):
    ```bash
    bq query --use_legacy_sql=false 'SELECT COUNT(*) FROM wiki.silver_edits'
    bq query --use_legacy_sql=false 'SELECT * FROM wiki.gold_top_pages_1h'
    ```
-5. When you don't need it running, stop the always-on services: `bash infra/teardown.sh`.
+5. Open the dashboard. `deploy.sh` prints the URL at the end; to get it again:
+   ```bash
+   gcloud run services describe wiki-dashboard --region europe-west3 --format='value(status.url)'
+   ```
+6. Once silver has some data, run the PySpark history job on Dataproc Serverless
+   (writes `wiki.gold_hourly_history` and `wiki.gold_wiki_daily`):
+   ```bash
+   bash batch/run_history.sh
+   ```
+   SQL-only alternative: `bq query --use_legacy_sql=false < sql/03_history.sql`.
+7. When you don't need it running, remove the Cloud Run services (data is kept):
+   `bash infra/teardown.sh`.
+
+## Cost
+
+Approximate, check your own billing: the producer and processor run always-on
+(`--min-instances 1`, CPU always allocated), so together they cost roughly a few euros per day
+while deployed. The dashboard scales to zero and costs next to nothing when nobody opens it.
+BigQuery storage and queries stay small thanks to partitioning and time-filtered views;
+each history-job run is billed only for its runtime. Run `bash infra/teardown.sh` whenever you
+don't need live data, and set a budget alert (Billing > Budgets & alerts).
 
 ## Run locally
 
 ```bash
 python tests/test_transform.py && python tests/test_processor.py     # unit tests, no GCP
+pip install pytest pandas && pytest -q tests                          # all tests (as in CI)
 
 cd producer && pip install -r requirements.txt
 DRY_RUN=1 MAX_EVENTS=20 python producer.py                            # print live edits
 
 cd ../processor && pip install -r requirements.txt
 DRY_RUN=1 SOURCE_FILE=../data/sample/sample_events.jsonl python processor.py   # transform sample
+
+cd ../dashboard && pip install -r requirements.txt
+DEMO_MODE=1 streamlit run app.py                                      # dashboard with demo data
 ```
-PowerShell: set variables with `$env:DRY_RUN=1; $env:MAX_EVENTS=20` before `python ...`.
+PowerShell: set variables before the command, e.g. `$env:DRY_RUN=1; $env:MAX_EVENTS=20; python producer.py`
+or for the dashboard `cd dashboard; pip install -r requirements.txt; $env:DEMO_MODE=1; streamlit run app.py`.
 
 With Docker Desktop: `docker compose up --build` runs the producer against a local Pub/Sub
-emulator and a `peek` service that prints each message (health check: http://localhost:8080).
+emulator, a `peek` service that prints each message (health check: http://localhost:8080),
+and the dashboard in demo mode at http://localhost:8501.
 
 ## Configuration
 
 | Component | Variable | Default | Meaning |
 |---|---|---|---|
-| both | `PROJECT_ID` | (required unless dry run) | GCP project |
-| both | `DRY_RUN` | `0` | `1` = print instead of publish/write |
-| both | `PORT` | `8080` | Health-check port (Cloud Run needs one) |
+| all | `PROJECT_ID` | (required unless dry run / demo mode) | GCP project |
+| producer, processor | `DRY_RUN` | `0` | `1` = print instead of publish/write |
+| all | `PORT` | `8080` | HTTP port (Cloud Run needs one) |
 | producer | `TOPIC_ID` | `wiki-edits` | Pub/Sub topic |
 | producer | `MAX_EVENTS` | `0` | Stop after N events (`0` = forever) |
 | producer | `CREATE_TOPIC` | `0` | `1` = create the topic if missing (emulator) |
@@ -96,17 +130,24 @@ emulator and a `peek` service that prints each message (health check: http://loc
 | processor | `BQ_DATASET` | `wiki` | BigQuery dataset |
 | processor | `BATCH_SIZE` / `FLUSH_SECONDS` | `500` / `2` | Write when either is reached |
 | processor | `SOURCE_FILE` | (empty) | Read a .jsonl file instead of Pub/Sub |
+| dashboard | `BQ_DATASET` | `wiki` | BigQuery dataset to read |
+| dashboard | `DEMO_MODE` | `0` | `1` = generated demo data, no GCP |
 
 ## Design decisions (for the report)
 
 - **Kappa, not Lambda:** the source is a stream; Pub/Sub retains 7 days and supports seek,
   and bronze keeps the raw events, so reprocessing never needs a second batch code path.
+- **History job is analysis, not a Lambda batch layer:** the PySpark job on Dataproc Serverless
+  reads the already-processed silver table and builds *different* tables (hourly history, per-wiki
+  daily). It does not recompute the live views from raw data, so there is still only one
+  processing path for the stream.
 - **Ack after write:** the processor acknowledges messages only after BigQuery accepted them
   (at-least-once). Duplicates are removed by insert ids and by `silver_edits_dedup`.
 - **Stateless processor:** spike detection runs in SQL on the gold layer, so the processor
   could scale to several instances without sharing state.
 - **Cost:** serverless everywhere; partitioned tables and time-filtered views keep queries small;
-  bronze partitions expire after 30 days; `teardown.sh` stops the always-on services.
+  bronze partitions expire after 30 days; the dashboard scales to zero; `teardown.sh` stops the
+  always-on services.
 - **Privacy:** user names stay in bronze only (30 days) and never reach silver or gold.
 
 ## Data source

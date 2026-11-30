@@ -1,5 +1,7 @@
-# Local stack: Pub/Sub emulator + producer + a peek subscriber.
+# Local stack: Pub/Sub emulator + producer + a peek subscriber + the dashboard in demo mode.
 # Nothing here talks to Google Cloud.   Run:  docker compose up --build
+#   producer health check: http://localhost:8080
+#   dashboard (demo data):  http://localhost:8501
 services:
   pubsub:
     image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
@@ -36,3 +38,13 @@ services:
       TOPIC_ID: wiki-edits
     depends_on:
       - producer
+
+  dashboard:
+    build: ./dashboard
+    environment:
+      DEMO_MODE: "1"       # generated demo data, no BigQuery / GCP
+      PROJECT_ID: local-project
+      BQ_DATASET: wiki
+      PORT: "8080"
+    ports:
+      - "8501:8080"        # http://localhost:8501

@@ -41,12 +41,20 @@ def load_history():
 # Charts
 # ---------------------------------------------------------------------------
 
+# Axis formats: 24-hour clock (Altair's default is 12-hour, e.g. "03 PM", "03:25"),
+# and percentages with one decimal instead of raw floats like "32.700000".
+MINUTE_FMT = "%H:%M"
+HOUR_FMT = "%H:00"
+DAY_HOUR_FMT = "%d %b %H:00"
+PCT_FMT = ".1f"
+
+
 def minute_chart(epm: pd.DataFrame, spikes: pd.DataFrame) -> alt.Chart:
     long = epm.melt(id_vars="minute", value_vars=["bot_edits", "human_edits"],
                     var_name="who", value_name="count")
     long["who"] = long["who"].map({"bot_edits": "Bots", "human_edits": "Humans"})
     lines = alt.Chart(long).mark_line(point=False, strokeWidth=2).encode(
-        x=alt.X("minute:T", title="Minute (UTC)"),
+        x=alt.X("minute:T", title="Minute (UTC)", axis=alt.Axis(format=MINUTE_FMT)),
         y=alt.Y("count:Q", title="Edits per minute"),
         color=alt.Color("who:N", title=None,
                         scale=alt.Scale(domain=["Bots", "Humans"], range=[BOT_COLOR, HUMAN_COLOR]),
@@ -78,11 +86,14 @@ def share_donut(bot: int, human: int) -> alt.Chart:
     ).properties(height=260)
 
 
-def bot_share_line(df: pd.DataFrame, x: str, x_title: str, points: bool = True) -> alt.Chart:
+def bot_share_line(df: pd.DataFrame, x: str, x_title: str, x_format: str,
+                   points: bool = True) -> alt.Chart:
     return alt.Chart(df).mark_line(color=BOT_COLOR, point=points).encode(
-        x=alt.X(x, title=x_title),
-        y=alt.Y("bot_share_pct:Q", title="Bot share %", scale=alt.Scale(zero=False)),
-        tooltip=[x, "bot_share_pct:Q"],
+        x=alt.X(x, title=x_title, axis=alt.Axis(format=x_format)),
+        y=alt.Y("bot_share_pct:Q", title="Bot share (%)", scale=alt.Scale(zero=False),
+                axis=alt.Axis(format=PCT_FMT)),
+        tooltip=[alt.Tooltip(x, title=x_title, format=x_format),
+                 alt.Tooltip("bot_share_pct:Q", title="Bot share (%)", format=PCT_FMT)],
     ).properties(height=260)
 
 
@@ -121,7 +132,7 @@ def render_live():
     with right:
         st.subheader("Bot share per hour, last 24 h")
         if hourly is not None and not hourly.empty:
-            st.altair_chart(bot_share_line(hourly, "hour:T", "Hour (UTC)"), width="stretch")
+            st.altair_chart(bot_share_line(hourly, "hour:T", "Hour (UTC)", HOUR_FMT), width="stretch")
 
     st.subheader("Top 10 pages, last hour")
     if top is None or top.empty:
@@ -167,13 +178,14 @@ def render_history():
 
     st.subheader("Edits per hour")
     st.altair_chart(alt.Chart(h).mark_area(color=HUMAN_COLOR, opacity=0.6, line=True).encode(
-        x=alt.X("ts:T", title="Hour (UTC)"),
+        x=alt.X("ts:T", title="Hour (UTC)", axis=alt.Axis(format=DAY_HOUR_FMT)),
         y=alt.Y("edits:Q", title="Edits per hour"),
-        tooltip=[alt.Tooltip("ts:T", format="%Y-%m-%d %H:00"), "edits:Q", "bot_share_pct:Q"],
+        tooltip=[alt.Tooltip("ts:T", format="%Y-%m-%d %H:00"), "edits:Q",
+                 alt.Tooltip("bot_share_pct:Q", title="Bot share (%)", format=PCT_FMT)],
     ).properties(height=280), width="stretch")
 
     st.subheader("Bot share per hour")
-    st.altair_chart(bot_share_line(h, "ts:T", "Hour (UTC)", points=False),
+    st.altair_chart(bot_share_line(h, "ts:T", "Hour (UTC)", DAY_HOUR_FMT, points=False),
                     width="stretch")
 
     left, right = st.columns(2)
@@ -183,7 +195,8 @@ def render_history():
         st.altair_chart(alt.Chart(rhythm).mark_bar(color=HUMAN_COLOR).encode(
             x=alt.X("hour:O", title="Hour of day (UTC)"),
             y=alt.Y("avg_edits:Q", title="Avg edits per hour"),
-            tooltip=["hour:O", "avg_edits:Q", "bot_share_pct:Q"],
+            tooltip=["hour:O", alt.Tooltip("avg_edits:Q", format=",.0f"),
+                     alt.Tooltip("bot_share_pct:Q", title="Bot share (%)", format=PCT_FMT)],
         ).properties(height=280), width="stretch")
     with right:
         st.subheader("Top wikis by edits")

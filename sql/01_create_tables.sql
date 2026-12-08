@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS wiki.silver_edits (
   length_new    INT64,
   bytes_changed INT64,
   revision_new  INT64,
+  publish_ts    TIMESTAMP,           -- Pub/Sub publish time (added Dec 2026, see 04_migrations.sql)
   ingest_ts     TIMESTAMP            -- processing time
 )
 PARTITION BY DATE(ts)

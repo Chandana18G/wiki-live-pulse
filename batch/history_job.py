@@ -120,7 +120,8 @@ def read_silver(spark: SparkSession, project: str, dataset: str, days: int) -> D
     return (
         spark.read.format("bigquery")
         .option("table", f"{project}.{dataset}.silver_edits")
-        .option("filter", f"ts >= TIMESTAMP '{cutoff_sql} UTC'")
+        # partition pruning on ts, and drop Wikimedia test ("canary") events
+        .option("filter", f"ts >= TIMESTAMP '{cutoff_sql} UTC' AND (domain IS NULL OR domain != 'canary')")
         .load()
         .select("event_id", "ts", "wiki", "is_bot", "ingest_ts")
     )

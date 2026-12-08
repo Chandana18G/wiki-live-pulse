@@ -5,6 +5,7 @@ Run from the repo root:  python tests/test_processor.py   (or: pytest tests)
 import json
 import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,8 +18,9 @@ SAMPLE = ROOT / "data" / "sample" / "sample_events.jsonl"
 
 
 class FakeMessage:
-    def __init__(self, data: bytes):
+    def __init__(self, data: bytes, publish_time=None):
         self.data = data
+        self.publish_time = publish_time
         self.state = None
 
     def ack(self):
@@ -29,13 +31,19 @@ class FakeMessage:
 
 
 class FakeSink:
-    def __init__(self, ok=True):
+    """ok=True: everything stored; ok=False: whole request fails;
+    fail_ids: only rows with these event ids are rejected."""
+
+    def __init__(self, ok=True, fail_ids=()):
         self.ok = ok
+        self.fail_ids = set(fail_ids)
         self.calls = []
 
-    def write(self, bronze, silver):
+    def write(self, bronze, silver, silver_pos):
         self.calls.append((list(bronze), list(silver)))
-        return self.ok
+        if not self.ok:
+            return set(range(len(bronze)))
+        return {i for i, row in enumerate(bronze) if row["event_id"] in self.fail_ids}
 
 
 def sample_lines():
@@ -93,6 +101,40 @@ def test_batch_flushes_automatically_when_full():
     finally:
         processor.BATCH_SIZE = old
     assert [len(c[0]) for c in sink.calls] == [10, 10]  # 5 still waiting for the timer
+
+
+def test_only_the_rejected_row_is_nacked():
+    lines = sample_lines()[:4]
+    bad_id = json.loads(lines[1])["meta"]["id"]
+    b = processor.Batcher(FakeSink(fail_ids={bad_id}))
+    msgs = [FakeMessage(raw) for raw in lines]
+    for m in msgs:
+        processor.handle(m.data, b, m)
+    b.flush()
+    assert [m.state for m in msgs] == ["ack", "nack", "ack", "ack"]
+
+
+def test_publish_time_is_stored_in_silver_as_utc():
+    sink = FakeSink()
+    b = processor.Batcher(sink)
+    published = datetime(2026, 12, 8, 9, 0, 1, 250000, tzinfo=timezone.utc)
+    m = FakeMessage(sample_lines()[0], publish_time=published)
+    processor.handle(m.data, b, m)
+    b.flush()
+    _, silver = sink.calls[0]
+    assert silver[0]["publish_ts"] == "2026-12-08T09:00:01.250000+00:00"
+
+
+def test_canary_event_goes_to_bronze_only():
+    sink = FakeSink()
+    b = processor.Batcher(sink)
+    event = json.loads(sample_lines()[0])
+    event["meta"]["domain"] = "canary"
+    m = FakeMessage(json.dumps(event).encode())
+    processor.handle(m.data, b, m)
+    b.flush()
+    bronze, silver = sink.calls[0]
+    assert len(bronze) == 1 and silver == [] and m.state == "ack"
 
 
 if __name__ == "__main__":

@@ -40,7 +40,7 @@ LOG_EVERY = int(os.getenv("LOG_EVERY", "100"))
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("producer")
 
-stats = {"published": 0, "failed": 0, "reconnects": 0, "started": time.time()}
+stats = {"published": 0, "failed": 0, "reconnects": 0, "skipped_canary": 0, "started": time.time()}
 stop_event = threading.Event()
 
 
@@ -147,6 +147,20 @@ def read_stream(last_event_id=None):
                 data_lines.append(line[5:].lstrip())
 
 
+def wanted(event: dict) -> bool:
+    """Keep real edits only.
+
+    Wikimedia injects test ("canary") events with meta.domain == "canary" into the
+    stream and its EventStreams docs say consumers should discard them.
+    """
+    if event.get("type") != "edit":
+        return False
+    if (event.get("meta") or {}).get("domain") == "canary":
+        stats["skipped_canary"] += 1
+        return False
+    return True
+
+
 def run():
     start_health_server()
     sink = Sink()
@@ -157,13 +171,14 @@ def run():
                 for event_id, event in read_stream(last_id):
                     if event_id:
                         last_id = event_id
-                    if event.get("type") != "edit":
+                    if not wanted(event):
                         continue
                     sink.send(event)
                     count += 1
                     backoff = 1
                     if count % LOG_EVERY == 0:
-                        log.info("events sent: %d (failed: %d)", count, stats["failed"])
+                        log.info("events sent: %d (failed: %d, canary skipped: %d)",
+                                 count, stats["failed"], stats["skipped_canary"])
                     if MAX_EVENTS and count >= MAX_EVENTS:
                         stop_event.set()
                         break

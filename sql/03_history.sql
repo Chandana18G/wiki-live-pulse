@@ -13,6 +13,7 @@ WITH dedup AS (
   SELECT ts, is_bot
   FROM wiki.silver_edits
   WHERE ts >= TIMESTAMP(DATE_SUB(CURRENT_DATE('UTC'), INTERVAL 30 DAY))
+    AND COALESCE(domain, '') != 'canary'   -- Wikimedia test events
   QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY ingest_ts ASC NULLS LAST, ts) = 1
 )
 SELECT
@@ -30,6 +31,7 @@ WITH dedup AS (
   SELECT ts, wiki, is_bot
   FROM wiki.silver_edits
   WHERE ts >= TIMESTAMP(DATE_SUB(CURRENT_DATE('UTC'), INTERVAL 30 DAY))
+    AND COALESCE(domain, '') != 'canary'   -- Wikimedia test events
   QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY ingest_ts ASC NULLS LAST, ts) = 1
 )
 SELECT

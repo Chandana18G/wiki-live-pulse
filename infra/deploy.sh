@@ -73,10 +73,19 @@ deploy_dashboard() {
     --quiet
 }
 
+# The processor writes columns added after the first release (e.g. publish_ts).
+# Apply the idempotent schema migration first, or BigQuery would reject its rows.
+migrate() {
+  echo "== Applying BigQuery schema migrations (sql/04_migrations.sql)"
+  bq --project_id="$PROJECT_ID" --location="$REGION" query --use_legacy_sql=false --quiet \
+    < "$ROOT/sql/04_migrations.sql" >/dev/null
+}
+
 for t in "${TARGETS[@]}"; do
   case "$t" in
     producer)  deploy_worker producer  wiki-producer  "PROJECT_ID=$PROJECT_ID,TOPIC_ID=wiki-edits" ;;
-    processor) deploy_worker processor wiki-processor "PROJECT_ID=$PROJECT_ID,SUBSCRIPTION_ID=wiki-edits-processor,BQ_DATASET=$BQ_DATASET" ;;
+    processor) migrate
+               deploy_worker processor wiki-processor "PROJECT_ID=$PROJECT_ID,SUBSCRIPTION_ID=wiki-edits-processor,BQ_DATASET=$BQ_DATASET" ;;
     dashboard) deploy_dashboard ;;
   esac
 done

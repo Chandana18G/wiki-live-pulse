@@ -59,6 +59,32 @@ gcloud pubsub subscriptions describe "$SUBSCRIPTION" >/dev/null 2>&1 || \
   gcloud pubsub subscriptions create "$SUBSCRIPTION" --topic="$TOPIC" \
     --ack-deadline=60 --message-retention-duration=7d
 
+# Dead-letter topic: a message that keeps failing (nacked by the processor) is moved
+# there after DLQ_MAX_ATTEMPTS deliveries instead of being retried forever. Retries back
+# off exponentially from 10 s to 10 min, so ~15 attempts cover a BigQuery outage of
+# roughly 1.5-2 hours before healthy messages would be dead-lettered. Messages in the
+# inspect subscription can be republished to the main topic once the cause is fixed.
+DLQ_TOPIC="${TOPIC}-dlq"
+DLQ_SUB="${TOPIC}-dlq-inspect"
+DLQ_MAX_ATTEMPTS="${DLQ_MAX_ATTEMPTS:-15}"
+gcloud pubsub topics describe "$DLQ_TOPIC" >/dev/null 2>&1 || \
+  gcloud pubsub topics create "$DLQ_TOPIC" --message-retention-duration=7d
+gcloud pubsub subscriptions describe "$DLQ_SUB" >/dev/null 2>&1 || \
+  gcloud pubsub subscriptions create "$DLQ_SUB" --topic="$DLQ_TOPIC" \
+    --message-retention-duration=7d
+# The Pub/Sub service agent forwards dead letters: it must publish to the DLQ topic
+# and subscribe to (= ack from) the main subscription.
+PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+PUBSUB_AGENT="service-$PROJECT_NUMBER@gcp-sa-pubsub.iam.gserviceaccount.com"
+retry gcloud pubsub topics add-iam-policy-binding "$DLQ_TOPIC" \
+  --member="serviceAccount:$PUBSUB_AGENT" --role=roles/pubsub.publisher
+retry gcloud pubsub subscriptions add-iam-policy-binding "$SUBSCRIPTION" \
+  --member="serviceAccount:$PUBSUB_AGENT" --role=roles/pubsub.subscriber
+gcloud pubsub subscriptions update "$SUBSCRIPTION" \
+  --dead-letter-topic="$DLQ_TOPIC" --max-delivery-attempts="$DLQ_MAX_ATTEMPTS" \
+  --min-retry-delay=10s --max-retry-delay=600s >/dev/null
+echo "   dead-letter topic $DLQ_TOPIC after $DLQ_MAX_ATTEMPTS attempts (inspect: $DLQ_SUB)"
+
 echo "== 3/8 BigQuery dataset, tables and gold views"
 # CREATE ... IF NOT EXISTS / CREATE OR REPLACE VIEW, so this is safe to re-run.
 # sql/03_history.sql is NOT run here: the history tables are produced by the
@@ -66,6 +92,9 @@ echo "== 3/8 BigQuery dataset, tables and gold views"
 # 03_history.sql is the SQL-only alternative to that job and can be run by hand later.
 bq --project_id="$PROJECT_ID" --location="$REGION" query --use_legacy_sql=false \
   < "$ROOT/sql/01_create_tables.sql"
+# Schema changes for tables created by an earlier version (e.g. publish_ts).
+bq --project_id="$PROJECT_ID" --location="$REGION" query --use_legacy_sql=false \
+  < "$ROOT/sql/04_migrations.sql"
 bq --project_id="$PROJECT_ID" --location="$REGION" query --use_legacy_sql=false \
   < "$ROOT/sql/02_gold_views.sql"
 

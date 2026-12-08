@@ -36,9 +36,30 @@ def to_bronze(event: dict, ingest_ts: str) -> dict:
     }
 
 
-def to_silver(event: dict, ingest_ts: str):
-    """Return a silver row, or None if the event is not a usable edit."""
-    if event.get("type") != "edit":
+def is_canary(event: dict) -> bool:
+    """Wikimedia injects test ("canary") events with meta.domain == "canary";
+    its EventStreams docs say consumers should discard them."""
+    return (event.get("meta") or {}).get("domain") == "canary"
+
+
+def to_iso_utc(value):
+    """Datetime (e.g. Pub/Sub message.publish_time) -> ISO-8601 UTC string, or None."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat()
+
+
+def to_silver(event: dict, ingest_ts: str, publish_ts: str | None = None):
+    """Return a silver row, or None if the event is not a usable edit.
+
+    Three timestamps make per-stage latency measurable:
+      ts          event time (Wikipedia)        -> publish_ts: source + producer stage
+      publish_ts  Pub/Sub publish time (server) -> ingest_ts : Pub/Sub + processor stage
+      ingest_ts   processor time before writing
+    """
+    if event.get("type") != "edit" or is_canary(event):
         return None
     eid = event_id(event)
     if not eid:
@@ -62,5 +83,6 @@ def to_silver(event: dict, ingest_ts: str):
         "length_new": new,
         "bytes_changed": bytes_changed,
         "revision_new": (event.get("revision") or {}).get("new"),
+        "publish_ts": publish_ts,  # Pub/Sub publish time (NULL when read from a file)
         "ingest_ts": ingest_ts,  # processing time
     }

@@ -23,7 +23,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from transform import now_iso, to_bronze, to_silver
+from transform import now_iso, to_bronze, to_iso_utc, to_silver
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.stderr.reconfigure(encoding="utf-8", errors="replace")
@@ -42,7 +42,7 @@ PORT = int(os.getenv("PORT", "8080"))
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("processor")
 
-stats = {"written": 0, "skipped": 0, "failed_batches": 0, "started": time.time()}
+stats = {"written": 0, "skipped": 0, "failed_batches": 0, "failed_rows": 0, "started": time.time()}
 stop_event = threading.Event()
 
 
@@ -81,61 +81,77 @@ class Sink:
         self.silver = f"{PROJECT_ID}.{DATASET}.{SILVER_TABLE}"
         log.info("Writing to %s and %s", self.bronze, self.silver)
 
-    def write(self, bronze_rows, silver_rows) -> bool:
+    def write(self, bronze_rows, silver_rows, silver_pos) -> set:
+        """Write one batch. Returns the positions (in bronze_rows) of the events that
+        failed; an empty set means everything was stored.
+
+        silver_pos[i] is the bronze position of silver_rows[i]. skip_invalid_rows=True
+        makes BigQuery store the valid rows and report only the bad ones, so one bad
+        row does not fail the whole batch (and healthy messages are not retried).
+        """
         if self.client is None:
             for row in silver_rows:
                 print(f"[{row['wiki']}] bot={row['is_bot']} {row['bytes_changed']:+} {row['title']}"
                       if row["bytes_changed"] is not None else f"[{row['wiki']}] {row['title']}")
-            return True
+            return set()
+        failed = set()
         try:
-            # row_ids = event id: BigQuery drops a repeat of the same id (best effort)
+            # row_ids = event id: BigQuery drops a repeat of the same id (best effort, ~1 min)
             errors = self.client.insert_rows_json(
-                self.bronze, bronze_rows, row_ids=[r["event_id"] for r in bronze_rows])
-            if not errors and silver_rows:
-                errors = self.client.insert_rows_json(
-                    self.silver, silver_rows, row_ids=[r["event_id"] for r in silver_rows])
-        except Exception as exc:  # noqa: BLE001
+                self.bronze, bronze_rows, row_ids=[r["event_id"] for r in bronze_rows],
+                skip_invalid_rows=True)
+            failed |= {e["index"] for e in errors}
+            if silver_rows:
+                errors_s = self.client.insert_rows_json(
+                    self.silver, silver_rows, row_ids=[r["event_id"] for r in silver_rows],
+                    skip_invalid_rows=True)
+                failed |= {silver_pos[e["index"]] for e in errors_s}
+                errors = errors + errors_s
+        except Exception as exc:  # noqa: BLE001 - whole request failed (outage, auth, ...)
             log.error("BigQuery insert failed: %s", exc)
-            return False
+            return set(range(len(bronze_rows)))
         if errors:
-            log.error("BigQuery rejected rows (first 3): %s", errors[:3])
-            return False
-        return True
+            log.error("BigQuery rejected %d rows (first 3): %s", len(failed), errors[:3])
+        return failed
 
 
 # ---------------------------------------------------------------- batching
 class Batcher:
-    """Collects rows; flushes every FLUSH_SECONDS or BATCH_SIZE rows; acks after success."""
+    """Collects rows; flushes every FLUSH_SECONDS or BATCH_SIZE rows.
+
+    Each message is acked only after BigQuery stored its rows, and nacked if they
+    failed (Pub/Sub then redelivers it; after max delivery attempts it goes to the
+    dead-letter topic). Acks are per message, so one bad row never holds back the rest.
+    """
 
     def __init__(self, sink: Sink):
         self.sink = sink
         self.lock = threading.Lock()
-        self.bronze, self.silver, self.messages = [], [], []
+        self.items = []  # (bronze_row, silver_row or None, message or None)
 
     def add(self, bronze_row, silver_row, message=None):
         with self.lock:
-            self.bronze.append(bronze_row)
-            if silver_row is not None:
-                self.silver.append(silver_row)
-            if message is not None:
-                self.messages.append(message)
-            full = len(self.bronze) >= BATCH_SIZE
+            self.items.append((bronze_row, silver_row, message))
+            full = len(self.items) >= BATCH_SIZE
         if full:
             self.flush()
 
     def flush(self):
         with self.lock:
-            bronze, silver, messages = self.bronze, self.silver, self.messages
-            self.bronze, self.silver, self.messages = [], [], []
-        if not bronze:
+            items, self.items = self.items, []
+        if not items:
             return
-        ok = self.sink.write(bronze, silver)
-        for m in messages:
-            m.ack() if ok else m.nack()  # nack = Pub/Sub redelivers later
-        if ok:
-            stats["written"] += len(silver)
-        else:
+        bronze = [b for b, _, _ in items]
+        silver_pos = [i for i, (_, s, _) in enumerate(items) if s is not None]
+        silver = [items[i][1] for i in silver_pos]
+        failed = self.sink.write(bronze, silver, silver_pos)
+        for i, (_, s, m) in enumerate(items):
+            if m is not None:
+                m.nack() if i in failed else m.ack()  # nack = Pub/Sub redelivers later
+        stats["written"] += sum(1 for i in silver_pos if i not in failed)
+        if failed:
             stats["failed_batches"] += 1
+            stats["failed_rows"] += len(failed)
 
     def run_timer(self):
         while not stop_event.wait(FLUSH_SECONDS):
@@ -152,7 +168,8 @@ def handle(raw: bytes, batcher: Batcher, message=None):
             message.ack()  # a broken message will never parse; don't redeliver forever
         return
     ingest = now_iso()
-    silver = to_silver(event, ingest)
+    publish = to_iso_utc(getattr(message, "publish_time", None)) if message is not None else None
+    silver = to_silver(event, ingest, publish)
     if silver is None:
         stats["skipped"] += 1
     batcher.add(to_bronze(event, ingest), silver, message)

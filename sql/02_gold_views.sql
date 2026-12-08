@@ -1,13 +1,16 @@
 -- Wikipedia Live Pulse: gold layer (views the dashboard reads).
 -- Every view filters on ts, so BigQuery only scans recent partitions (cheap).
 
--- Silver without duplicates (Pub/Sub is at-least-once).
+-- Silver without duplicates (Pub/Sub is at-least-once) and without Wikimedia's
+-- test ("canary") events, which may still be in rows written before the producer
+-- started filtering them.
 CREATE OR REPLACE VIEW wiki.silver_edits_dedup AS
 SELECT * EXCEPT (rn)
 FROM (
   SELECT *, ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY ingest_ts) AS rn
   FROM wiki.silver_edits
   WHERE ts > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)
+    AND COALESCE(domain, '') != 'canary'
 )
 WHERE rn = 1;
 

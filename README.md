@@ -5,7 +5,9 @@
 Real-time analytics of Wikipedia edits on Google Cloud Platform.
 Course project for *Cloud Computing and Data Architectures*, 2026.
 
-**Team:** Chandana (ingestion, stream processing, spike detection) · Dinesh (gold SQL, dashboard, deployment)
+**Team:** Chandana (ingestion, stream processing, reliability, spike detection, history job, tests, evaluation) · Dinesh (gold SQL, dashboard, deployment, security)
+
+**Docs:** [report draft](docs/report/report.md) · [architecture (C4)](docs/architecture/README.md) · [design decisions (ADRs)](docs/adr/README.md) · [ops scripts](scripts/ops/README.md)
 
 ## Question
 
@@ -14,11 +16,14 @@ and when do unusual spikes in edit activity happen?
 
 ## Architecture (Kappa + Medallion)
 
+![Architecture](docs/architecture/architecture.png)
+
 ```
 Wikipedia EventStreams (SSE)
    -> producer   (Docker, Cloud Run)      reads the stream, publishes edit events
    -> Pub/Sub    topic: wiki-edits        event log, 7-day retention, replay with seek
-   -> processor  (Docker, Cloud Run)      bronze + silver rows, ack after write
+   -> processor  (Docker, Cloud Run)      bronze + silver rows, ack after write, per-row nack
+                                          after 15 failed deliveries -> dead-letter topic wiki-edits-dlq
    -> BigQuery   bronze -> silver -> gold views (incl. spike detection)
    -> dashboard  (Streamlit, Cloud Run)   edits/min, bot vs human share, top-10 pages
 ```
@@ -41,13 +46,16 @@ Wikipedia EventStreams (SSE)
 |---|---|
 | `producer/` | Reads the stream, publishes to Pub/Sub |
 | `processor/` | Pub/Sub → BigQuery bronze + silver |
-| `sql/` | Table DDL, gold views, `03_history.sql` (SQL alternative to the history job) |
+| `sql/` | Table DDL, gold views, `03_history.sql` (SQL alternative to the history job), `04_migrations.sql`, `05_data_quality.sql`, `06_evaluation.sql` |
 | `dashboard/` | Streamlit dashboard (Cloud Run); `DEMO_MODE=1` runs it without GCP |
 | `batch/` | PySpark history job for Dataproc Serverless + `run_history.sh` |
 | `infra/` | `setup.sh`, `deploy.sh`, `teardown.sh` |
-| `tests/` | Unit tests (transform, processor, dashboard, history job) |
-| `.github/workflows/` | CI: runs `pytest` on every push and pull request to `main` |
-| `scripts/` | Access test, peek subscriber |
+| `docs/` | Report draft, architecture diagram + C4 diagrams, architecture decision records |
+| `tests/` | 35 unit tests (transform, processor, producer, dashboard, PySpark history job, SQL files) |
+| `.github/workflows/` | CI: runs `pytest` (with Java + PySpark) on every push and pull request to `main` |
+| `scripts/` | Data-quality and evaluation runners, access test, peek subscriber |
+| `scripts/ops/` | Replay demo, backlog-drain test, monitoring alerts, dead-letter inspection |
+| `evaluation/results/` | CSV output of `run_evaluation.sh` |
 | `data/sample/` | 50 real sample events |
 
 ## Deploy to GCP (from Google Cloud Shell, no local installs)
@@ -81,14 +89,24 @@ Wikipedia EventStreams (SSE)
    bash batch/run_history.sh
    ```
    SQL-only alternative: `bq query --use_legacy_sql=false < sql/03_history.sql`.
-7. When you don't need it running, remove the Cloud Run services (data is kept):
+7. After an hour or more of data, check and measure the pipeline:
+   ```bash
+   bash scripts/run_quality_checks.sh       # 9 data-quality checks, exits 1 if one fails
+   bash scripts/run_evaluation.sh           # latency p50/p95/p99, throughput, duplicates -> evaluation/results/
+   bash scripts/ops/replay_demo.sh          # Pub/Sub seek: raw rows grow, deduplicated count stays the same
+   bash scripts/ops/backlog_test.sh         # pause processor 10 min, measure drain rate
+   bash scripts/ops/setup_monitoring.sh     # alert policies + monitoring dashboard
+   ```
+   See [scripts/ops/README.md](scripts/ops/README.md) for expected output.
+8. When you don't need it running, remove the Cloud Run services (data is kept):
    `bash infra/teardown.sh`.
 
 ## Cost
 
-Approximate, check your own billing: the producer and processor run always-on
-(`--min-instances 1`, CPU always allocated), so together they cost roughly a few euros per day
-while deployed. The dashboard scales to zero and costs next to nothing when nobody opens it.
+Estimated at Frankfurt list prices: about **USD 134 per month** (about USD 4.40 per day) at
+~15 edits/s. About 85% of that is the producer and processor, which run always-on
+(`--min-instances 1`, CPU always allocated). See section 8.4 of the report for the full model,
+including 10x and 100x load. The dashboard scales to zero and costs next to nothing when nobody opens it.
 BigQuery storage and queries stay small thanks to partitioning and time-filtered views;
 each history-job run is billed only for its runtime. Run `bash infra/teardown.sh` whenever you
 don't need live data, and set a budget alert (Billing > Budgets & alerts).
@@ -97,7 +115,7 @@ don't need live data, and set a budget alert (Billing > Budgets & alerts).
 
 ```bash
 python tests/test_transform.py && python tests/test_processor.py     # unit tests, no GCP
-pip install pytest pandas && pytest -q tests                          # all tests (as in CI)
+pip install pytest pandas requests && pytest -q tests                 # all tests (PySpark tests need Java)
 
 cd producer && pip install -r requirements.txt
 DRY_RUN=1 MAX_EVENTS=20 python producer.py                            # print live edits
@@ -133,7 +151,9 @@ and the dashboard in demo mode at http://localhost:8501.
 | dashboard | `BQ_DATASET` | `wiki` | BigQuery dataset to read |
 | dashboard | `DEMO_MODE` | `0` | `1` = generated demo data, no GCP |
 
-## Design decisions (for the report)
+## Design decisions
+
+Full records with alternatives and trade-offs: [docs/adr/](docs/adr/README.md).
 
 - **Kappa, not Lambda:** the source is a stream; Pub/Sub retains 7 days and supports seek,
   and bronze keeps the raw events, so reprocessing never needs a second batch code path.
@@ -143,6 +163,8 @@ and the dashboard in demo mode at http://localhost:8501.
   processing path for the stream.
 - **Ack after write:** the processor acknowledges messages only after BigQuery accepted them
   (at-least-once). Duplicates are removed by insert ids and by `silver_edits_dedup`.
+- **Dead-letter topic, per-row nack:** a message BigQuery rejects is retried alone and moved to
+  `wiki-edits-dlq` after 15 attempts, so one bad row cannot block or dead-letter a whole batch.
 - **Stateless processor:** spike detection runs in SQL on the gold layer, so the processor
   could scale to several instances without sharing state.
 - **Cost:** serverless everywhere; partitioned tables and time-filtered views keep queries small;

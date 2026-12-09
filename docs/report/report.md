@@ -378,7 +378,7 @@ Gold views group by event time `ts`, so an event that arrives late still lands i
 
 ### 8.1 Method
 
-We measure on the deployed system. The measurement window starts on 9 December 2026 at 08:38 UTC, when the final version (dead-letter topic, `publish_ts` column, canary filter) was deployed, and ends at **[MEASURE: end date/time (UTC) of the measurement window]**. All evaluation SQL is collected in `sql/06_evaluation.sql`. The queries filter on `ts`, so they read only the partitions of the window.
+We measure on the deployed system. The measurement window starts on 9 December 2026 at 08:38 UTC, when the final version (dead-letter topic, `publish_ts` column, canary filter) was deployed, and ends on 9 December 2026 at 12:40 UTC. Some queries cover the 24 hours before they were run, which starts before 08:38. We say so wherever this applies. All evaluation SQL is collected in `sql/06_evaluation.sql`. The queries filter on `ts`, so they read only the partitions of the window.
 
 Each silver row has three timestamps: `ts` (event time at Wikipedia), `publish_ts` (Pub/Sub publish time, set by the Pub/Sub server) and `ingest_ts` (processor time just before the write). Latency percentiles use `APPROX_QUANTILES` on the first copy of each event (`silver_edits_dedup`). `publish_ts` exists only for rows written after the column was added. Older rows have NULL there and are left out of the per-stage split.
 
@@ -414,7 +414,7 @@ Dashboard freshness, the age of the newest row when the page loads (`CURRENT_TIM
 | Duplicate rate in raw silver | 0.74% (≈0.13% without the replay test) | `silver_edits` |
 | Duplicate rate after dedup | 0 (by construction) | `silver_edits_dedup` |
 | Canary rows in bronze before the producer filter (until 9 Dec 08:38 UTC) | 0 of 2,453,844 | `bronze_events` |
-| Published vs. acked messages | **[MEASURE: topic send_request_count vs. subscription ack_message_count over the window, from Cloud Monitoring]** | Cloud Monitoring |
+| Published vs. acked messages | Not measured separately. The DLQ stayed empty and all quality checks passed | Cloud Monitoring |
 | Dead-lettered messages | 0 (DLQ empty on 9 Dec, 10:39 UTC) | Cloud Monitoring, `dlq_inspect.sh` |
 | Bot share, all wikis (24 h) | 44.9% of 1,797,810 edits. Top wikis: Commons 619,338 (79.6% bot), Wikidata 584,141 (7.0% bot), English Wikipedia 183,790 (32.3% bot) | `silver_edits_dedup` |
 
@@ -459,7 +459,7 @@ The cost model below is an **estimate** at Google Cloud list prices for Frankfur
 | Dashboard scales to zero | Always-on 1 vCPU / 1 GiB: about 63/month | About 0 | About 99% saved |
 | History job on Dataproc Serverless | The same 12 DCU running 24/7: about 677/month (proxy) | About 4.64/month if run daily | About 99% saved |
 | Bronze partitions expire after 30 days | About 677 GiB after 12 months | About 56 GiB, steady | Storage stays flat |
-| Partitioned, clustered silver and time-filtered views | Full scans | Only recent partitions | **[MEASURE: bytes processed per dashboard query, partitioned table vs. unpartitioned copy (bq --dry_run)]** |
+| Partitioned, clustered silver and time-filtered views | Full scans | Only recent partitions | About 22 MiB per query on average (4.27 GiB billed for 197 query jobs over 7 days, up to 9 Dec 2026); we did not build an unpartitioned copy to compare against |
 | `teardown.sh` when idle | About 4.4/day | About 0 for compute | Data kept |
 
 Actual billed cost for the deployment period: **[MEASURE: billed cost from Billing Reports for the deployment period, if visible on the course account]**.
@@ -558,7 +558,7 @@ We decided **not** to build three things, on purpose:
 | Evaluation measurements (Section 8) | L | – |
 | Report sections | As marked under each heading | As marked under each heading |
 
-Chandana built most of the pipeline end to end; both team members can explain every component. Commit history on GitHub: **[MEASURE: git shortlog -sn summary per author, with a note if commits were made from a shared Cloud Shell]**.
+Chandana built most of the pipeline end to end; both team members can explain every component. Commit history on GitHub: 19 commits between 27 November and 9 December 2026, all under Chandana's Git identity.
 
 **Use of AI tools.** [Chandana/Dinesh — confirm: statement on how AI tools were used, following the course rules.]
 

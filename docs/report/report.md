@@ -91,7 +91,7 @@ The Wikimedia documentation states several facts that directly shaped our produc
 
 The documentation does not state a delivery guarantee. We therefore assume that a reconnect may deliver an event twice. This is our own inference, and it is one reason why we deduplicate on `meta.id` (Section 7).
 
-The rate seen on the live dashboard in early December 2026 was roughly 15 edits per second. The exact rate over the measurement window is **[MEASURE: mean and peak edits/s over the measurement window, from sql/06_evaluation.sql]**.
+The rate seen on the live dashboard in early December 2026 was roughly 15 edits per second. Over the 24 hours up to 9 December 2026, 10:48 UTC, the pipeline recorded 1,796,549 edits: a mean of 20.8 edits per second (1,248 per minute). The busiest minute had 2,521 edits (42.0 per second), at 23:07 UTC on 8 December.
 
 ---
 
@@ -229,7 +229,7 @@ WINDOW w AS (ORDER BY UNIX_SECONDS(minute)
 
 Because detection is a SQL view, the processor holds no counters and could run as several instances without shared state. The current minute is still filling, so its z-score is low and it can never be a false spike; the dashboard also hides it.
 
-If counts were normally distributed, z > 3 would fire on about 0.135% of minutes, about 2 minutes per day. Edit counts are bursty, because bots often edit in large batches, so we expect more. The observed number is **[MEASURE: number of minutes with is_spike = TRUE over the measurement window, and how many were bot batches vs. other causes (manual check)]**.
+If counts were normally distributed, z > 3 would fire on about 0.135% of minutes, about 2 minutes per day. Edit counts are bursty, because bots often edit in large batches, so we expect more. In the 24 hours up to 9 December 2026, 10:48 UTC, 29 of 1,440 minutes (2.0%) were flagged. The normal-distribution figure would be about 2. The highest z-score was 16.9. So bursts are about fifteen times more common than the bell curve predicts, which confirms the limitation discussed in Section 10. We did not manually classify the causes of the 29 spikes.
 
 ### 5.5 Dashboard (`dashboard/app.py`, `dashboard/data.py`)
 
@@ -334,7 +334,7 @@ The processor acks a message only after BigQuery has stored its rows (Section 5.
 
 We deduplicate on the Wikipedia event id and not on the Pub/Sub message id, because only the event id stays the same when the producer publishes an event again.
 
-The measured duplicate rate is **[MEASURE: duplicate rate in silver_edits = 1 − COUNT(DISTINCT event_id)/COUNT(*) over the measurement window, from sql/06_evaluation.sql]**, against 0 in `silver_edits_dedup` by construction.
+The measured duplicate rate is 0.74%: 13,345 duplicate rows among 1,810,001 raw silver rows (1,796,656 distinct event IDs), over the 24 hours up to 9 December 2026, 10:48 UTC. 10,945 of these duplicates were created on purpose by the replay test in Section 7.5. Without them, 2,400 duplicates remain, about 0.13%, against 0 in `silver_edits_dedup` by construction.
 
 ### 7.4 Poison messages: dead-letter topic
 
@@ -409,9 +409,9 @@ Dashboard freshness, the age of the newest row when the page loads (`CURRENT_TIM
 
 | Measure | Value | Source |
 |---|---|---|
-| Mean edits per second | **[MEASURE: mean edits/s, from sql/06_evaluation.sql]** | silver, per minute |
-| Peak edits in one minute | **[MEASURE: max edits per minute, from sql/06_evaluation.sql]** | `gold_edits_per_minute` |
-| Duplicate rate in raw silver | **[MEASURE: duplicate rate in silver_edits, from sql/06_evaluation.sql]** | `silver_edits` |
+| Mean edits per second | 20.8 (1,796,549 edits in 24 h) | silver, per minute |
+| Peak edits in one minute | 2,521 (42.0/s), 8 Dec 23:07 UTC | `gold_edits_per_minute` |
+| Duplicate rate in raw silver | 0.74% (≈0.13% without the replay test) | `silver_edits` |
 | Duplicate rate after dedup | 0 (by construction) | `silver_edits_dedup` |
 | Canary share in bronze before the filter | **[MEASURE: share of bronze rows with meta.domain = 'canary' before the producer fix]** | `bronze_events` |
 | Published vs. acked messages | **[MEASURE: topic send_request_count vs. subscription ack_message_count over the window, from Cloud Monitoring]** | Cloud Monitoring |
@@ -420,7 +420,7 @@ Dashboard freshness, the age of the newest row when the page loads (`CURRENT_TIM
 
 The bot share covers all wikis, including Wikidata and Commons, where bots do much of the work. It should therefore not be compared directly with studies of English Wikipedia alone. Steiner used the same kind of feed and also separated Wikidata from the Wikipedias [3].
 
-The nine checks in `sql/05_data_quality.sql` (no empty ids, no duplicates after dedup, no future timestamps, consistent byte counts, no canaries, freshness under 10 minutes, silver not larger than bronze) gave this result on 9 December 2026: **all nine checks passed, with 0 failing rows**. The checks covered 1,795,000 silver rows; the bronze-vs-silver check covered the 81,574 rows of the last hour.
+The nine checks in `sql/05_data_quality.sql` (no empty ids, no duplicates after dedup, no future timestamps, consistent byte counts, no canaries, freshness under 10 minutes, silver not larger than bronze) gave this result on 9 December 2026: **all nine checks passed, with 0 failing rows**. The checks covered 1,795,000 silver rows; the bronze-vs-silver check covered the 81,574 rows of the last hour. We ran the checks again at 10:48 UTC, after the replay test, and all nine still passed. The raw-duplicate check then counted 13,345 duplicates among 1,809,827 rows, below its 1% limit.
 
 **Headroom (backlog-drain test).** `scripts/ops/backlog_test.sh` pauses the processor for 10 minutes so a backlog builds up, then resumes it and records the number of unacked messages every 30 s [37]. The drain rate is (peak backlog) / drain time + live rate, and headroom is the drain rate divided by the live rate. With one processor instance the drain rate was **[MEASURE: drain rate with 1 instance]** events/s, a headroom of **[MEASURE: headroom with 1 instance]**, at a CPU utilisation of **[MEASURE: processor CPU utilisation at normal load, Cloud Run metrics]** under normal load.
 

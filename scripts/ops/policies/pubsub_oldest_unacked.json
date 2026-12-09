@@ -1,0 +1,31 @@
+{
+  "displayName": "wiki-live-pulse: processor falling behind (oldest unacked > 5 min)",
+  "documentation": {
+    "content": "The oldest unacknowledged message on subscription `wiki-edits-processor` is older than 5 minutes for 5 minutes. The processor (Cloud Run `wiki-processor`) is down, stuck or too slow. Check: `gcloud run services describe wiki-processor --region europe-west3` and its logs. Expected during `scripts/ops/backlog_test.sh`.",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "oldest_unacked_message_age_by_region > 300 s (wiki-edits-processor)",
+      "conditionThreshold": {
+        "filter": "resource.type = \"pubsub_subscription\" AND resource.labels.subscription_id = \"wiki-edits-processor\" AND metric.type = \"pubsub.googleapis.com/subscription/oldest_unacked_message_age_by_region\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "60s",
+            "perSeriesAligner": "ALIGN_MAX",
+            "crossSeriesReducer": "REDUCE_MAX",
+            "groupByFields": ["resource.label.subscription_id"]
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 300,
+        "duration": "300s",
+        "trigger": { "count": 1 }
+      }
+    }
+  ],
+  "alertStrategy": { "autoClose": "1800s" },
+  "severity": "WARNING",
+  "userLabels": { "app": "wiki-live-pulse" }
+}

@@ -1,0 +1,47 @@
+{
+  "displayName": "wiki-live-pulse: wiki-processor has no running instance",
+  "documentation": {
+    "content": "Cloud Run service `wiki-processor` (min-instances 1) reported fewer than 1 instance for 5 minutes, or no instance data for 10 minutes. Nothing is consuming `wiki-edits-processor`; Pub/Sub keeps the backlog (7 days), so no data is lost, but the dashboard goes stale. Redeploy with `bash infra/deploy.sh processor`. Expected during `scripts/ops/backlog_test.sh`.",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "instance_count < 1 for 5 min (wiki-processor)",
+      "conditionThreshold": {
+        "filter": "resource.type = \"cloud_run_revision\" AND resource.labels.service_name = \"wiki-processor\" AND metric.type = \"run.googleapis.com/container/instance_count\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "60s",
+            "perSeriesAligner": "ALIGN_MAX",
+            "crossSeriesReducer": "REDUCE_SUM",
+            "groupByFields": ["resource.label.service_name"]
+          }
+        ],
+        "comparison": "COMPARISON_LT",
+        "thresholdValue": 1,
+        "duration": "300s",
+        "trigger": { "count": 1 }
+      }
+    },
+    {
+      "displayName": "no instance data for 10 min (wiki-processor)",
+      "conditionAbsent": {
+        "filter": "resource.type = \"cloud_run_revision\" AND resource.labels.service_name = \"wiki-processor\" AND metric.type = \"run.googleapis.com/container/instance_count\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "60s",
+            "perSeriesAligner": "ALIGN_MAX",
+            "crossSeriesReducer": "REDUCE_SUM",
+            "groupByFields": ["resource.label.service_name"]
+          }
+        ],
+        "duration": "600s",
+        "trigger": { "count": 1 }
+      }
+    }
+  ],
+  "alertStrategy": { "autoClose": "1800s" },
+  "severity": "ERROR",
+  "userLabels": { "app": "wiki-live-pulse" }
+}

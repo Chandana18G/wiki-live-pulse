@@ -1,0 +1,49 @@
+{
+  "displayName": "wiki-live-pulse: messages in the dead-letter queue",
+  "documentation": {
+    "content": "Pub/Sub moved at least one message from `wiki-edits-processor` to the dead-letter topic `wiki-edits-dlq` (it failed delivery 15 times), or the inspect subscription `wiki-edits-dlq-inspect` still holds unread dead letters. Inspect them with `bash scripts/ops/dlq_inspect.sh`; fix the cause, then republish to `wiki-edits`.",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "dead_letter_message_count > 0 (wiki-edits-processor)",
+      "conditionThreshold": {
+        "filter": "resource.type = \"pubsub_subscription\" AND resource.labels.subscription_id = \"wiki-edits-processor\" AND metric.type = \"pubsub.googleapis.com/subscription/dead_letter_message_count\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "300s",
+            "perSeriesAligner": "ALIGN_SUM",
+            "crossSeriesReducer": "REDUCE_SUM",
+            "groupByFields": ["resource.label.subscription_id"]
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 0,
+        "duration": "0s",
+        "trigger": { "count": 1 }
+      }
+    },
+    {
+      "displayName": "unread dead letters in wiki-edits-dlq-inspect > 0",
+      "conditionThreshold": {
+        "filter": "resource.type = \"pubsub_subscription\" AND resource.labels.subscription_id = \"wiki-edits-dlq-inspect\" AND metric.type = \"pubsub.googleapis.com/subscription/num_undelivered_messages\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "300s",
+            "perSeriesAligner": "ALIGN_MAX",
+            "crossSeriesReducer": "REDUCE_MAX",
+            "groupByFields": ["resource.label.subscription_id"]
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 0,
+        "duration": "0s",
+        "trigger": { "count": 1 }
+      }
+    }
+  ],
+  "alertStrategy": { "autoClose": "86400s" },
+  "severity": "ERROR",
+  "userLabels": { "app": "wiki-live-pulse" }
+}

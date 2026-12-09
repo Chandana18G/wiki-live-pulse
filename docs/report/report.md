@@ -378,7 +378,7 @@ Gold views group by event time `ts`, so an event that arrives late still lands i
 
 ### 8.1 Method
 
-We measure on the deployed system. Measurement window: **[MEASURE: start and end date/time (UTC) of the measurement window]**. All evaluation SQL is collected in `sql/06_evaluation.sql`. The queries filter on `ts`, so they read only the partitions of the window.
+We measure on the deployed system. The measurement window starts on 9 December 2026 at 08:38 UTC, when the final version (dead-letter topic, `publish_ts` column, canary filter) was deployed, and ends at **[MEASURE: end date/time (UTC) of the measurement window]**. All evaluation SQL is collected in `sql/06_evaluation.sql`. The queries filter on `ts`, so they read only the partitions of the window.
 
 Each silver row has three timestamps: `ts` (event time at Wikipedia), `publish_ts` (Pub/Sub publish time, set by the Pub/Sub server) and `ingest_ts` (processor time just before the write). Latency percentiles use `APPROX_QUANTILES` on the first copy of each event (`silver_edits_dedup`). `publish_ts` exists only for rows written after the column was added. Older rows have NULL there and are left out of the per-stage split.
 

@@ -10,7 +10,7 @@ import json
 import requests
 
 STREAM_URL = "https://stream.wikimedia.org/v2/stream/recentchange"
-HEADERS = {"User-Agent": "wiki-live-pulse/0.1 (student project, SRH Heidelberg)"}
+HEADERS = {"User-Agent": "wiki-live-pulse/0.1 (student project; https://github.com/Chandana18G/wiki-live-pulse)"}
 N_RECORDS = 50
 OUT_FILE = "data/sample/sample_events.jsonl"  # run from the repo root
 

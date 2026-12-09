@@ -27,7 +27,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 STREAM_URL = "https://stream.wikimedia.org/v2/stream/recentchange"
-USER_AGENT = "wiki-live-pulse/0.1 (student project, SRH Heidelberg)"
+USER_AGENT = "wiki-live-pulse/0.1 (student project; https://github.com/Chandana18G/wiki-live-pulse)"
 
 PROJECT_ID = os.getenv("PROJECT_ID", "")
 TOPIC_ID = os.getenv("TOPIC_ID", "wiki-edits")

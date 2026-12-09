@@ -340,7 +340,7 @@ The measured duplicate rate is **[MEASURE: duplicate rate in silver_edits = 1 �
 
 A message that fails again and again must not be retried forever. `setup.sh` configures the subscription with the dead-letter topic `wiki-edits-dlq` and **15 maximum delivery attempts** [36], with retries backing off from 10 s to 600 s. We chose 15 attempts on purpose. When BigQuery is down, *healthy* messages are nacked too. With backoff up to 10 minutes, 15 attempts cover an outage of roughly 1.5 to 2 hours before healthy messages would be dead-lettered (our estimate from the retry settings). Dead letters stay in the subscription `wiki-edits-dlq-inspect` for 7 days. After the cause is fixed they can be republished to `wiki-edits`.
 
-Dead-lettered messages during the measurement window: **[MEASURE: subscription/dead_letter_message_count over the window, from Cloud Monitoring]**.
+Dead-lettered messages during the measurement window: **0**. On 9 December 2026, `scripts/ops/dlq_inspect.sh` reported 0 messages waiting in the DLQ (Cloud Monitoring, 10:39 UTC) and found no dead-lettered messages to show.
 
 ### 7.5 Replay
 
@@ -391,17 +391,17 @@ Each silver row has three timestamps: `ts` (event time at Wikipedia), `publish_t
 
 ### 8.2 Latency
 
-**Table 6. Latency in milliseconds over the measurement window.**
+**Table 6. Latency in seconds, 162,488 events from 08:38 to 10:39 UTC on 9 December 2026.**
 
-| Measure | p50 | p95 | p99 |
-|---|---|---|---|
-| End to end: `ingest_ts − ts` | **[MEASURE: p50 end-to-end latency from sql/06_evaluation.sql]** | **[MEASURE: p95 end-to-end latency from sql/06_evaluation.sql]** | **[MEASURE: p99 end-to-end latency from sql/06_evaluation.sql]** |
-| Source → Pub/Sub: `publish_ts − ts` | **[MEASURE: p50 source-to-Pub/Sub latency from sql/06_evaluation.sql]** | **[MEASURE: p95 source-to-Pub/Sub latency from sql/06_evaluation.sql]** | – |
-| Pub/Sub → processor: `ingest_ts − publish_ts` | **[MEASURE: p50 Pub/Sub-to-processor latency from sql/06_evaluation.sql]** | **[MEASURE: p95 Pub/Sub-to-processor latency from sql/06_evaluation.sql]** | – |
+| Measure | p50 | p95 | p99 | max |
+|---|---|---|---|---|
+| End to end: `ingest_ts − ts` | 0.49 | 0.94 | 1.14 | 17.88 |
+| Source → Pub/Sub: `publish_ts − ts` | 0.47 | 0.92 | 1.10 | 2.68 |
+| Pub/Sub → processor: `ingest_ts − publish_ts` | 0.01 | 0.03 | 0.04 | 17.05 |
 
 Dashboard freshness, the age of the newest row when the page loads (`CURRENT_TIMESTAMP() − MAX(ingest_ts)`), is **[MEASURE: data age in seconds at dashboard load, from sql/06_evaluation.sql]**. A user sees this plus at most the 60 s cache.
 
-**Expected behaviour.** The processor flushes at least every 2 s, so the Pub/Sub → processor stage should take a few seconds at most under normal load. Goal G1 is met if p95 end to end stays in the range of seconds. Interpretation: **[MEASURE: one-sentence interpretation once the numbers are in — is G1 met, and which stage dominates?]**
+**Expected behaviour.** The processor flushes at least every 2 s, so the Pub/Sub → processor stage should take a few seconds at most under normal load. Goal G1 is met if p95 end to end stays in the range of seconds. Interpretation: G1 is met. 95% of edits reach the processor within 0.94 s of being saved on Wikipedia, and 99% within 1.14 s. Almost all of this time is spent before Pub/Sub, in Wikimedia's stream and the producer (0.47 s of the 0.49 s median). Pub/Sub → processor takes about 10 ms at the median. The rare maximum of about 17 s falls in the Pub/Sub → processor stage. It is most likely a redelivery or a short processor pause; we did not investigate it further. These numbers do not include the BigQuery insert itself (see the threats to validity above).
 
 ### 8.3 Throughput, duplicates and data quality
 
@@ -415,12 +415,12 @@ Dashboard freshness, the age of the newest row when the page loads (`CURRENT_TIM
 | Duplicate rate after dedup | 0 (by construction) | `silver_edits_dedup` |
 | Canary share in bronze before the filter | **[MEASURE: share of bronze rows with meta.domain = 'canary' before the producer fix]** | `bronze_events` |
 | Published vs. acked messages | **[MEASURE: topic send_request_count vs. subscription ack_message_count over the window, from Cloud Monitoring]** | Cloud Monitoring |
-| Dead-lettered messages | **[MEASURE: dead_letter_message_count over the window]** | Cloud Monitoring |
+| Dead-lettered messages | 0 (DLQ empty on 9 Dec, 10:39 UTC) | Cloud Monitoring, `dlq_inspect.sh` |
 | Bot share, all wikis | **[MEASURE: bot share % over the window, and the 3 wikis with the most edits and their bot share]** | `gold_wiki_daily` |
 
 The bot share covers all wikis, including Wikidata and Commons, where bots do much of the work. It should therefore not be compared directly with studies of English Wikipedia alone. Steiner used the same kind of feed and also separated Wikidata from the Wikipedias [3].
 
-The nine checks in `sql/05_data_quality.sql` (no empty ids, no duplicates after dedup, no future timestamps, consistent byte counts, no canaries, freshness under 10 minutes, silver not larger than bronze) gave this result: **[MEASURE: output of scripts/run_quality_checks.sh]**.
+The nine checks in `sql/05_data_quality.sql` (no empty ids, no duplicates after dedup, no future timestamps, consistent byte counts, no canaries, freshness under 10 minutes, silver not larger than bronze) gave this result on 9 December 2026: **all nine checks passed, with 0 failing rows**. The checks covered 1,795,000 silver rows; the bronze-vs-silver check covered the 81,574 rows of the last hour.
 
 **Headroom (backlog-drain test).** `scripts/ops/backlog_test.sh` pauses the processor for 10 minutes so a backlog builds up, then resumes it and records the number of unacked messages every 30 s [37]. The drain rate is (peak backlog) / drain time + live rate, and headroom is the drain rate divided by the live rate. With one processor instance the drain rate was **[MEASURE: drain rate with 1 instance]** events/s, a headroom of **[MEASURE: headroom with 1 instance]**, at a CPU utilisation of **[MEASURE: processor CPU utilisation at normal load, Cloud Run metrics]** under normal load.
 

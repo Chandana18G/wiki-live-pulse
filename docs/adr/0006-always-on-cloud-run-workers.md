@@ -50,9 +50,10 @@ Negative / trade-offs:
   `infra/teardown.sh` exists: remove the services whenever live data is not needed.
 - **No automatic scaling.** `max-instances 1` caps throughput. The processor is stateless and could
   scale out, but the producer cannot without partitioning the stream.
-- **Single point of failure** for a short time: if the one producer instance restarts, the SSE
-  connection drops. The producer resumes with `Last-Event-ID`, so no events are skipped, only
-  delayed. Pub/Sub buffers processor restarts.
+- **Single point of failure** for a short time. A dropped SSE connection is resumed with
+  `Last-Event-ID`, so no events are skipped, only delayed. But the last event id is held only in
+  memory: if the producer *container* restarts, it reconnects at the live position and edits
+  during the gap can be missed (report §10.1). Pub/Sub buffers processor restarts.
 - Running a background worker as a Cloud Run *service* is a workaround (fake HTTP port). Cloud Run
   **worker pools** are now the intended product for continuous pull work and would remove the
   health endpoint [3].

@@ -257,7 +257,7 @@ The history job answers the question "what happened over the last weeks?". It is
 
 ### 5.7 Containers and deployment (`*/Dockerfile`, `docker-compose.yml`, `infra/`)
 
-*Author: Dinesh*
+*Author: Dinesh (Dockerfiles and Docker Compose: Chandana)*
 
 **Docker images.** The producer, processor and dashboard each have a Dockerfile based on `python:3.12-slim` [32], with dependencies in an earlier layer than the code and a non-root user. **Locally**, `docker compose up --build` starts the Pub/Sub emulator, the producer (publishing real Wikipedia events into the emulator), a subscriber that prints each message, and the dashboard in demo mode; nothing in this stack talks to Google Cloud.
 

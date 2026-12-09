@@ -5,7 +5,7 @@
 **Repository:** https://github.com/Chandana18G/wiki-live-pulse
 **Date:** December 2026
 
-> Note on numbers. All measured values come from the deployed system and were taken on 9 December 2026. Cost figures in this report are estimates at Google Cloud list prices, not billed amounts. They are labelled as estimates wherever they appear.
+> Note on numbers. All measured values come from the deployed system and were taken on 9 December 2026. Cost figures are estimates at Google Cloud list prices. The one exception is the billed amount in Section 8.4. They are labelled as estimates wherever they appear.
 
 ---
 

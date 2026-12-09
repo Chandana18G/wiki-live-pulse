@@ -5,7 +5,7 @@
 **Repository:** https://github.com/Chandana18G/wiki-live-pulse
 **Date:** December 2026
 
-> Note on numbers. Every value marked **[MEASURE: ...]** still has to be filled in from the live system. Cost figures in this report are estimates at Google Cloud list prices, not billed amounts. They are labelled as estimates wherever they appear.
+> Note on numbers. All measured values come from the deployed system and were taken on 9 December 2026. Cost figures in this report are estimates at Google Cloud list prices, not billed amounts. They are labelled as estimates wherever they appear.
 
 ---
 
@@ -462,7 +462,7 @@ The cost model below is an **estimate** at Google Cloud list prices for Frankfur
 | Partitioned, clustered silver and time-filtered views | Full scans | Only recent partitions | About 22 MiB per query on average (4.27 GiB billed for 197 query jobs over 7 days, up to 9 Dec 2026); we did not build an unpartitioned copy to compare against |
 | `teardown.sh` when idle | About 4.4/day | About 0 for compute | Data kept |
 
-Actual billed cost for the deployment period: **[MEASURE: billed cost from Billing Reports for the deployment period, if visible on the course account]**.
+Actual billed cost for the deployment period: the Billing overview for 1–9 December 2026 shows a gross cost of USD 6.49. Education credits covered all of it, so the net amount was USD 0.00. Billing data can lag by up to a day. The always-on workers also ran for only part of this period, so this figure cannot be compared directly with the estimate of about USD 4.40 a day.
 
 ### 8.5 Scalability to 10x and 100x
 

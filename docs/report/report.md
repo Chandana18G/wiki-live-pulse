@@ -23,7 +23,7 @@ The pipeline is at-least-once end to end. Correctness comes from acknowledging m
 
 ## 1. Introduction and goals
 
-*Author: [Chandana/Dinesh — confirm]*
+*Author: Chandana*
 
 ### 1.1 Motivation
 
@@ -101,7 +101,7 @@ The rate seen on the live dashboard in early December 2026 was roughly 15 edits 
 
 ## 3. Architecture choice and justification
 
-*Author: [Chandana/Dinesh — confirm]*
+*Author: Chandana*
 
 ### 3.1 Candidate architectures
 
@@ -163,7 +163,7 @@ We also considered Dataflow. Dataflow implements the Dataflow Model, the natural
 
 ## 4. System design
 
-*Author: [Chandana/Dinesh — confirm]*
+*Author: Chandana*
 
 ### 4.1 Overview
 
@@ -283,7 +283,7 @@ The producer is a single Python process with four parts.
 
 ### 5.3 BigQuery tables and gold SQL (`sql/`)
 
-*Author: Dinesh (bronze/silver DDL: [Chandana/Dinesh — confirm])*
+*Author: Dinesh (bronze/silver DDL: Chandana)*
 
 The SQL is split into four files:
 
@@ -335,7 +335,7 @@ The dashboard is a Streamlit app with two tabs.
 
 ### 5.6 History job (`batch/history_job.py`, `batch/run_history.sh`)
 
-*Author: [Chandana/Dinesh — confirm]*
+*Author: Chandana*
 
 The history job answers the question "what happened over the last weeks?". It is a PySpark program [13], [31] that runs on Dataproc Serverless.
 
@@ -366,7 +366,7 @@ We ran all scripts from Google Cloud Shell, so no local installs were needed.
 
 ### 5.8 Tests and continuous integration (`tests/`, `.github/workflows/tests.yml`)
 
-*Author: [Chandana/Dinesh — confirm]*
+*Author: Chandana*
 
 The repository has 30 unit tests in five files (Table 4).
 
@@ -388,7 +388,7 @@ GitHub Actions runs `pytest` with Python 3.12 on every push and pull request to 
 
 ### 6.1 Bronze and silver
 
-*Author: Chandana (the processor writes these tables; DDL: [Chandana/Dinesh — confirm])*
+*Author: Chandana*
 
 **Table 5. Bronze and silver tables.**
 
@@ -491,7 +491,7 @@ Gold views group by event time `ts`, so an event that arrives late still lands i
 
 ## 8. Evaluation
 
-*Author: [Chandana/Dinesh — confirm] (suggested split: 8.1–8.3 Chandana, 8.4–8.5 Dinesh)*
+*Author: Chandana*
 
 ### 8.1 Method
 
@@ -693,22 +693,22 @@ We decided **not** to build three things, on purpose:
 
 | Area | Chandana | Dinesh |
 |---|---|---|
-| Producer (SSE reader, resume, canary filter, publisher) | L | [confirm] |
-| Processor (transform, batching, ack after write, per-row nack, insertId) | L | [confirm] |
-| Dead-letter topic and retry policy | L | [confirm] |
-| Spike detection (`gold_spikes`) | L | [confirm] |
-| Bronze and silver DDL, migrations | [Chandana/Dinesh — confirm] | [Chandana/Dinesh — confirm] |
-| Gold SQL views (`02_gold_views.sql`) | [confirm] | L |
-| Dashboard (Streamlit, demo mode) | [confirm] | L |
-| Deployment scripts (`setup.sh`, `deploy.sh`, `teardown.sh`) and IAM | [confirm] | L |
-| Dockerfiles and `docker-compose.yml` | [Chandana/Dinesh — confirm] | [Chandana/Dinesh — confirm] |
-| PySpark history job and `03_history.sql` | [Chandana/Dinesh — confirm] | [Chandana/Dinesh — confirm] |
-| Unit tests and GitHub Actions CI | [Chandana/Dinesh — confirm] | [Chandana/Dinesh — confirm] |
-| Architecture diagram (`docs/architecture/architecture.png`) | [Chandana/Dinesh — confirm] | [Chandana/Dinesh — confirm] |
-| Evaluation measurements (Section 8) | [Chandana/Dinesh — confirm] | [Chandana/Dinesh — confirm] |
+| Producer (SSE reader, resume, canary filter, publisher) | L | – |
+| Processor (transform, batching, ack after write, per-row nack, insertId) | L | – |
+| Dead-letter topic and retry policy | L | – |
+| Spike detection (`gold_spikes`) | L | – |
+| Bronze and silver DDL, migrations | L | – |
+| Gold SQL views (`02_gold_views.sql`) | S | L |
+| Dashboard (Streamlit, demo mode) | S | L |
+| Deployment scripts (`setup.sh`, `deploy.sh`, `teardown.sh`) and IAM | S | L |
+| Dockerfiles and `docker-compose.yml` | L | – |
+| PySpark history job and `03_history.sql` | L | – |
+| Unit tests and GitHub Actions CI | L | – |
+| Architecture diagram (`docs/architecture/architecture.png`) | L | – |
+| Evaluation measurements (Section 8) | L | – |
 | Report sections | As marked under each heading | As marked under each heading |
 
-Both team members can explain every component. Commit history on GitHub: **[MEASURE: git shortlog -sn summary per author, with a note if commits were made from a shared Cloud Shell]**.
+Chandana built most of the pipeline end to end; both team members can explain every component. Commit history on GitHub: **[MEASURE: git shortlog -sn summary per author, with a note if commits were made from a shared Cloud Shell]**.
 
 **Use of AI tools.** [Chandana/Dinesh — confirm: statement on how AI tools were used, following the course rules.]
 

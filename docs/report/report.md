@@ -368,7 +368,7 @@ There are two replay paths, in line with the Kappa idea [10]:
 
 ### 7.7 Late and out-of-order events
 
-Gold views group by event time `ts`, so an event that arrives late still lands in the correct minute [28]. Message order does not matter, so we did not enable Pub/Sub message ordering. The most recent minutes can still grow while late events arrive. The share of events that arrive more than 2 minutes after their event time is **[MEASURE: share of silver rows with ingest_ts − ts > 120 s, from sql/06_evaluation.sql]**.
+Gold views group by event time `ts`, so an event that arrives late still lands in the correct minute [28]. Message order does not matter, so we did not enable Pub/Sub message ordering. The most recent minutes can still grow while late events arrive. The share of events that arrive more than 2 minutes after their event time was 0.79% in the 24 hours up to 9 December 2026, 12:40 UTC. Almost all of these come from our own backlog test (Section 8.3), which held about 14,900 edits back for up to 10 minutes. That alone is about 0.8% of the 1.8 million edits, so in normal operation almost no event arrives more than 2 minutes late.
 
 ---
 
@@ -399,7 +399,7 @@ Each silver row has three timestamps: `ts` (event time at Wikipedia), `publish_t
 | Source → Pub/Sub: `publish_ts − ts` | 0.47 | 0.92 | 1.10 | 2.68 |
 | Pub/Sub → processor: `ingest_ts − publish_ts` | 0.01 | 0.03 | 0.04 | 17.05 |
 
-Dashboard freshness, the age of the newest row when the page loads (`CURRENT_TIMESTAMP() − MAX(ingest_ts)`), is **[MEASURE: data age in seconds at dashboard load, from sql/06_evaluation.sql]**. A user sees this plus at most the 60 s cache.
+Dashboard freshness, the age of the newest row when the page loads (`CURRENT_TIMESTAMP() − MAX(ingest_ts)`), was 2 s when measured on 9 December 2026 at 12:40 UTC. A user sees this plus at most the 60 s cache.
 
 **Expected behaviour.** The processor flushes at least every 2 s, so the Pub/Sub → processor stage should take a few seconds at most under normal load. Goal G1 is met if p95 end to end stays in the range of seconds. Interpretation: G1 is met. 95% of edits reach the processor within 0.94 s of being saved on Wikipedia, and 99% within 1.14 s. Almost all of this time is spent before Pub/Sub, in Wikimedia's stream and the producer (0.47 s of the 0.49 s median). Pub/Sub → processor takes about 10 ms at the median. The rare maximum of about 17 s falls in the Pub/Sub → processor stage. It is most likely a redelivery or a short processor pause; we did not investigate it further. These numbers do not include the BigQuery insert itself (see the threats to validity above).
 
@@ -413,10 +413,10 @@ Dashboard freshness, the age of the newest row when the page loads (`CURRENT_TIM
 | Peak edits in one minute | 2,521 (42.0/s), 8 Dec 23:07 UTC | `gold_edits_per_minute` |
 | Duplicate rate in raw silver | 0.74% (≈0.13% without the replay test) | `silver_edits` |
 | Duplicate rate after dedup | 0 (by construction) | `silver_edits_dedup` |
-| Canary share in bronze before the filter | **[MEASURE: share of bronze rows with meta.domain = 'canary' before the producer fix]** | `bronze_events` |
+| Canary rows in bronze before the producer filter (until 9 Dec 08:38 UTC) | 0 of 2,453,844 | `bronze_events` |
 | Published vs. acked messages | **[MEASURE: topic send_request_count vs. subscription ack_message_count over the window, from Cloud Monitoring]** | Cloud Monitoring |
 | Dead-lettered messages | 0 (DLQ empty on 9 Dec, 10:39 UTC) | Cloud Monitoring, `dlq_inspect.sh` |
-| Bot share, all wikis | **[MEASURE: bot share % over the window, and the 3 wikis with the most edits and their bot share]** | `gold_wiki_daily` |
+| Bot share, all wikis (24 h) | 44.9% of 1,797,810 edits. Top wikis: Commons 619,338 (79.6% bot), Wikidata 584,141 (7.0% bot), English Wikipedia 183,790 (32.3% bot) | `silver_edits_dedup` |
 
 The bot share covers all wikis, including Wikidata and Commons, where bots do much of the work. It should therefore not be compared directly with studies of English Wikipedia alone. Steiner used the same kind of feed and also separated Wikidata from the Wikipedias [3].
 

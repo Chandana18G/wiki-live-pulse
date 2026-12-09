@@ -525,7 +525,7 @@ User names are personal data. They stay only in bronze, whose partitions expire 
 
 ### 10.2 Future work
 
-Move the processor to the **Storage Write API** [39] and run both workers as **worker pools** with backlog-based autoscaling [40]; **persist the last event id** so the producer resumes exactly after a restart; compare each minute with the same time on previous days for **better anomaly detection**; and describe the infrastructure in **Terraform**. Monitoring alerts on backlog age and dead letters (`scripts/ops/setup_monitoring.sh`) and the data-quality checks already exist as scripts; the next step is to run them on a schedule.
+Move the processor to the **Storage Write API** [39] and run both workers as **worker pools** with backlog-based autoscaling [40]; **persist the last event id** so the producer resumes exactly after a restart; compare each minute with the same time on previous days for **better anomaly detection**; and describe the infrastructure in **Terraform**. Monitoring is already in place: on 9 December 2026, `scripts/ops/setup_monitoring.sh` created four alert policies (dead letters, oldest unacked message older than 5 min, no running processor instance, bursts of 5xx errors) and a pipeline-health dashboard. No e-mail channel is attached yet, so incidents appear only in the console. The data-quality checks exist as scripts. The next step is to attach an e-mail channel and run the checks on a schedule.
 
 We decided **not** to build three things, on purpose:
 

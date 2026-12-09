@@ -17,7 +17,13 @@ Wikipedia is edited all the time, by people and by bots. Wikimedia publishes eve
 
 The system follows the Kappa architecture with a medallion data model. A Python producer on Cloud Run reads the Wikimedia EventStreams `recentchange` feed and publishes each edit to Pub/Sub. A Python processor on Cloud Run writes every event to BigQuery as a raw bronze row and a typed silver row. Gold views compute edits per minute, bot share, top pages and a z-score spike detector. A Streamlit dashboard on Cloud Run shows a Live tab and a History tab. A PySpark job on Dataproc Serverless builds the history tables. The producer, processor and dashboard are Docker containers. They run locally with Docker Compose and in the cloud on Cloud Run in `europe-west3`.
 
-The pipeline is at-least-once end to end. Correctness comes from acknowledging messages only after BigQuery accepted them, from a dead-letter topic, and from deduplication on the Wikipedia event id. We estimate the running cost at about USD 134 per month at list price. About 85% of that is the two always-on Cloud Run workers. We discuss latency, throughput, duplicate rate, cost and scaling to 10x and 100x load, and we explain why we chose Kappa over Lambda, a pure warehouse or a data lake.
+The pipeline is at-least-once end to end. Correctness comes from acknowledging messages only after BigQuery accepted them, from a dead-letter topic, and from deduplication on the Wikipedia event id. We estimate the running cost at about USD 134 per month at list price. About 85% of that is the two always-on Cloud Run workers. We explain why we chose Kappa over Lambda, a pure warehouse or a data lake, and discuss scaling to 10x and 100x load. We measured the deployed system on 9 December 2026:
+
+- **Throughput:** 1.8 million edits in 24 hours, 20.8 per second on average and 42 per second at peak.
+- **Latency:** an edit reached the processor 0.49 s after it was saved (median), 0.94 s at p95 and 1.14 s at p99.
+- **Correctness:** all nine data-quality checks passed and no message was dead-lettered. When a 10-minute replay re-delivered 10,945 events, the deduplicated counts did not change.
+- **Capacity:** after the processor had been paused for 10 minutes, it cleared a backlog of 14,878 messages in 179 s, about 5× the mean live rate, at only about 20% CPU.
+- **Cost:** the bill for 1–9 December was USD 6.49, all of it covered by education credits.
 
 ---
 
@@ -428,13 +434,13 @@ The nine checks in `sql/05_data_quality.sql` (no empty ids, no duplicates after 
 
 The cost model below is an **estimate** at Google Cloud list prices for Frankfurt (`europe-west3`). The prices were read from the official pricing pages on 8 December 2026 [17], [16], [12], [38]. All values are in USD. They are not billed amounts.
 
-**Assumptions.** 730 hours per month (2,628,000 s). 15 events/s, so about 39.4 million events per month. 1.5 KiB of raw JSON per event (our sample averages about 1.4 KB), so bronze grows by about 56 GiB per month. Silver rows are billed at the 1 KB minimum per streamed row. The producer and processor each run one always-on instance with 1 vCPU and 0.5 GiB. The dashboard is active about 20 hours per month. The history job runs once a day for 10 minutes at the 12-DCU minimum.
+**Assumptions.** 730 hours per month (2,628,000 s). 15 events/s, so about 39.4 million events per month. 1.5 KiB of raw JSON per event (our sample averages about 1.4 KB), so bronze grows by about 56 GiB per month. Silver rows are billed at the 1 KB minimum per streamed row. The producer and processor each run one always-on instance with 1 vCPU and 0.5 GiB. The dashboard is active about 20 hours per month. The history job runs once a day for 10 minutes at the 12-DCU minimum. The mean rate we later measured was 20.8 events/s (Section 8.3). The data-dependent items scale linearly, so at that rate they would cost about USD 6 more per month. The fixed compute cost does not change.
 
 **Table 8. Estimated monthly cost (USD, list price, estimates).**
 
 | Component | Formula | 1x (15 ev/s) | 10x (150 ev/s) | 100x (1,500 ev/s) |
 |---|---|---|---|---|
-| Cloud Run producer + processor (always on) | n × 2,628,000 s × (1 × 0.0000216 + 0.5 × 0.0000024) = n × 59.92, minus about 5.22 free tier | **114.6** (n = 2) | 115–175 (instances to be measured) | about 360 (n ≈ 6, assumed) |
+| Cloud Run producer + processor (always on) | n × 2,628,000 s × (1 × 0.0000216 + 0.5 × 0.0000024) = n × 59.92, minus about 5.22 free tier | **114.6** (n = 2) | about 175 (n = 3: one producer and two processors, assumed; one processor drained about 104 ev/s in our test, Section 8.3) | about 360 (n ≈ 6, assumed) |
 | Dashboard (scale to zero) | active seconds × (0.0000336 + 1 × 0.0000035) | about 0 (free tier) | about 0 | about 0 |
 | Pub/Sub throughput | (publish GiB + delivery GiB − 10) / 1024 × 40 | **4.02** | 43.7 | 440 |
 | Pub/Sub topic retention (7 days) | (7 / 30.4) × monthly GiB × 0.27 | **3.51** | 35.1 | 351 |
@@ -521,7 +527,7 @@ User names are personal data. They stay only in bronze, whose partitions expire 
 4. **Dedup horizon.** `silver_edits_dedup` looks back 2 days. A replay of older data would create duplicates outside the live view's window. The history job and `03_history.sql` dedup over their full 30-day window, so history stays correct.
 5. **Simple spike detector.** A z-score against the previous hour is easy to explain, but it ignores the daily rhythm and assumes roughly normal counts. Bot batches are bursty, so some spikes are expected bot runs rather than news events.
 6. **Bash instead of declarative infrastructure.** `setup.sh` is idempotent, but it is not Terraform, so drift is not detected automatically.
-7. **Short measurement window and unverified quotas.** Our evaluation covers a short period in December 2026, and we did not check Pub/Sub and BigQuery quotas for 100x load.
+7. **Short measurement window and unverified quotas.** Our evaluation covers one day, 9 December 2026: about four hours of per-stage latency data, plus queries over the preceding 24 hours. We did not check Pub/Sub and BigQuery quotas for 100x load. Weekly patterns and rare events are therefore not covered.
 
 ### 10.2 Future work
 
@@ -535,7 +541,24 @@ We decided **not** to build three things, on purpose:
 
 ---
 
-## 11. Contributions
+## 11. Conclusion
+
+*Authors: both*
+
+Wikipedia Live Pulse shows that a small Kappa pipeline on managed Google Cloud services can turn a public event stream into a live, trustworthy dashboard. Our measurements on 9 December 2026 show how far each goal from Section 1.3 was met:
+
+- **G1 Freshness.** Met. 95% of edits reached the processor within 0.94 s, and the newest row was 2 s old when measured.
+- **G2 No data loss.** Met in our tests. Pub/Sub held 14,878 messages safely while the processor was paused, and the dead-letter topic stayed empty. The remaining risk is a producer restart, because the last event id is kept only in memory.
+- **G3 Correct counts.** Met. Raw silver contained 0.74% duplicates, mostly from our own replay test. The deduplicated view contained none, and a replay of 10,945 events left every deduplicated count unchanged.
+- **G4 Low cost.** Met. The actual bill was USD 6.49 for 1–9 December, against an estimate of about USD 134 a month at list price. About 85% of that estimate is the two always-on workers, and `teardown.sh` removes it.
+- **G5 Reproducibility.** Met. The same containers run locally and in the cloud, and 35 tests run on every push.
+- **G6 Privacy.** Met by design. User names never leave bronze, which expires after 30 days.
+
+The measurements also showed where the simple choices stop. Spike minutes were about 15 times more common than a normal distribution predicts, which confirms that the z-score needs a seasonal or median-based baseline. CPU stayed low even during catch-up, so the next scaling step is faster BigQuery writes and more processor instances, not bigger machines. The most valuable improvements are a persisted producer bookmark, the Storage Write API and Cloud Run worker pools. All three keep the same single processing path.
+
+---
+
+## 12. Contributions
 
 *Authors: both*
 
@@ -560,7 +583,7 @@ We decided **not** to build three things, on purpose:
 
 Chandana built most of the pipeline end to end; both team members can explain every component. Commit history on GitHub: 19 commits between 27 November and 9 December 2026, all under Chandana's Git identity.
 
-**Use of AI tools.** [Chandana/Dinesh — confirm: statement on how AI tools were used, following the course rules.]
+**Use of AI tools.** We used an AI assistant (Claude, Anthropic) during this project: to draft and debug parts of the code and scripts, to check designs against the Google Cloud documentation, and to structure and language-edit this report. We made all architecture decisions ourselves and ran the deployment and every measurement on our own Google Cloud project. We checked all AI-generated code with tests and on the live system, and we verified all facts and references. We take full responsibility for the content and can explain every part of it.
 
 ---
 

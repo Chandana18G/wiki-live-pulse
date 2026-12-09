@@ -7,12 +7,31 @@ Course project for *Cloud Computing and Data Architectures*, 2026.
 
 **Team:** Chandana (ingestion, stream processing, reliability, spike detection, history job, tests, evaluation) · Dinesh (gold SQL, dashboard, deployment, security)
 
-**Docs:** [report draft](docs/report/report.md) · [architecture (C4)](docs/architecture/README.md) · [design decisions (ADRs)](docs/adr/README.md) · [ops scripts](scripts/ops/README.md)
+**Live dashboard** (while deployed): https://wiki-dashboard-604993684742.europe-west3.run.app
+
+**Docs:** [report](docs/report/report.md) · [architecture (C4)](docs/architecture/README.md) · [design decisions (ADRs)](docs/adr/README.md) · [ops scripts](scripts/ops/README.md)
 
 ## Question
 
 How is Wikipedia being edited right now: how much by bots vs humans, which pages are trending,
 and when do unusual spikes in edit activity happen?
+
+## Results (measured on the deployed system, 9 Dec 2026)
+
+| Measure | Result |
+|---|---|
+| Throughput | 1,796,549 edits in 24 h, mean **20.8 edits/s**, peak 42 edits/s (2,521 in one minute) |
+| Latency, Wikipedia save → processor | p50 **0.49 s**, p95 **0.94 s**, p99 **1.14 s** (162,488 events) |
+| Freshness | newest row 2 s old |
+| Data quality | **9/9 checks passed**; 0 dead-lettered messages |
+| Duplicates | 0.74% in raw silver (mostly from the replay test), **0** after dedup |
+| Replay (Pub/Sub seek, 10 min) | 10,945 events re-delivered, deduplicated counts unchanged → **PASS** |
+| Backlog test | 10.6 min pause → 14,878 messages queued, drained in 179 s → about **5× headroom** at ~20% CPU |
+| Bot share | 44.9% of all edits (Commons 79.6%, Wikidata 7.0%, English Wikipedia 32.3%) |
+| Spikes (z > 3) | 29 of 1,440 minutes; bursts are far more common than a normal distribution predicts |
+| Billed cost | USD 6.49 for 1–9 Dec, fully covered by education credits |
+
+Details and method: [report, section 8](docs/report/report.md#8-evaluation). Raw CSVs: `scripts/run_evaluation.sh`.
 
 ## Architecture (Kappa + Medallion)
 
@@ -110,6 +129,8 @@ including 10x and 100x load. The dashboard scales to zero and costs next to noth
 BigQuery storage and queries stay small thanks to partitioning and time-filtered views;
 each history-job run is billed only for its runtime. Run `bash infra/teardown.sh` whenever you
 don't need live data, and set a budget alert (Billing > Budgets & alerts).
+
+Actually billed so far: **USD 6.49 for 1–9 December 2026**, all of it covered by education credits.
 
 ## Run locally
 

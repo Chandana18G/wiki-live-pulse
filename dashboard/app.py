@@ -32,9 +32,25 @@ def load_live():
     }
 
 
+class _HistoryMissing(Exception):
+    """Raised inside the cached loader so that "no history yet" is NOT cached."""
+
+
 @st.cache_data(ttl=10 * 60, show_spinner=False)
+def _load_history_cached():
+    hourly = data.hourly_history(30)
+    if hourly is None or hourly.empty:
+        # st.cache_data does not cache exceptions, so the next page load asks
+        # BigQuery again and the charts appear as soon as the batch job has run.
+        raise _HistoryMissing()
+    return {"hourly": hourly, "wikis": data.wiki_daily(30)}
+
+
 def load_history():
-    return {"hourly": data.hourly_history(30), "wikis": data.wiki_daily(30)}
+    try:
+        return _load_history_cached()
+    except _HistoryMissing:
+        return {"hourly": None, "wikis": None}
 
 
 # ---------------------------------------------------------------------------

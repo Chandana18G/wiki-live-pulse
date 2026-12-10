@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** December 2026
-- **Deciders:** Chandana, Dinesh
+- **Deciders:** Chandana
 
 ## Context
 

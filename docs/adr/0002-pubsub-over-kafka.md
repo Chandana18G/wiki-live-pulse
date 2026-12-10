@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** December 2026
-- **Deciders:** Chandana, Dinesh
+- **Deciders:** Chandana
 
 ## Context
 
@@ -12,7 +12,7 @@ Between the producer and the processor we need a durable buffer that:
   loses events;
 - keeps messages long enough to **replay** them (the Kappa design in
   [ADR 0001](0001-kappa-over-lambda.md) depends on this);
-- needs no cluster administration, because the team is two students with limited time;
+- needs no cluster administration, because the project has one developer with limited time;
 - costs little at about 15 messages per second (about 56 GiB of raw JSON per month).
 
 Apache Kafka is the reference implementation of a replayable log [1], [2], and it is what the

@@ -5,7 +5,7 @@
 Real-time analytics of Wikipedia edits on Google Cloud Platform.
 Course project for *Cloud Computing and Data Architectures*, 2026.
 
-**Team:** Chandana (ingestion, stream processing, reliability, spike detection, history job, tests, evaluation) · Dinesh (gold SQL, dashboard, deployment, security)
+**Author:** Chandana
 
 **Live dashboard** (while deployed): https://wiki-dashboard-604993684742.europe-west3.run.app
 

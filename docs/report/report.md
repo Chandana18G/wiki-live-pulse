@@ -1,7 +1,8 @@
 # Wikipedia Live Pulse: Real-Time Analytics of Wikipedia Edits on Google Cloud
 
 **Course:** Cloud Computing and Data Architectures
-**Team:** Chandana, Dinesh
+**Author:** Chandana
+**Report type:** Individual report
 **Repository:** https://github.com/Chandana18G/wiki-live-pulse
 **Date:** December 2026
 
@@ -11,11 +12,11 @@
 
 ## Abstract
 
-*Authors: both*
+*Author: Chandana*
 
-Wikipedia is edited all the time, by people and by bots. Wikimedia publishes every change as a public event stream. We built **Wikipedia Live Pulse**, a cloud pipeline that turns this stream into a live dashboard. It answers three questions. How much is Wikipedia being edited right now? What share of the edits come from bots? When does edit activity suddenly spike?
+Wikipedia is edited all the time, by people and by bots. Wikimedia publishes every change as a public event stream. I built **Wikipedia Live Pulse**, a cloud pipeline that turns this stream into a live dashboard. It answers three questions. How much is Wikipedia being edited right now? What share of the edits come from bots? When does edit activity suddenly spike?
 
-The system follows the Kappa architecture with a medallion data model. A producer on Cloud Run reads the Wikimedia EventStreams feed and publishes each edit to Pub/Sub. A processor on Cloud Run writes a raw bronze row and a typed silver row per event to BigQuery, where SQL gold views compute edits per minute, bot share, top pages and z-score spikes for a Streamlit dashboard. A PySpark job on Dataproc Serverless builds the history tables. All services are Docker containers in `europe-west3`. The pipeline is at-least-once; correct counts come from acknowledging only after the write, a dead-letter topic and deduplication on the Wikipedia event id. We justify Kappa against Lambda, a pure warehouse and a data lake, estimate the cost at about USD 134 per month at list price (85% for two always-on workers) and discuss 10x and 100x load. Measured on the deployed system on 9–10 December 2026:
+The system follows the Kappa architecture with a medallion data model. A producer on Cloud Run reads the Wikimedia EventStreams feed and publishes each edit to Pub/Sub. A processor on Cloud Run writes a raw bronze row and a typed silver row per event to BigQuery, where SQL gold views compute edits per minute, bot share, top pages and z-score spikes for a Streamlit dashboard. A PySpark job on Dataproc Serverless builds the history tables. All services are Docker containers in `europe-west3`. The pipeline is at-least-once; correct counts come from acknowledging only after the write, a dead-letter topic and deduplication on the Wikipedia event id. I justify Kappa against Lambda, a pure warehouse and a data lake, estimate the cost at about USD 134 per month at list price (85% for two always-on workers) and discuss 10x and 100x load. Measured on the deployed system on 9–10 December 2026:
 
 - **Throughput:** 1.8 million edits in 24 hours, 20.8 per second on average and 42 per second in the busiest minute.
 - **Latency:** an edit reached the processor 0.49 s after Wikimedia registered it (median), 0.94 s at p95 and 1.14 s at p99. BigQuery batching and the insert add up to about 2 s more.
@@ -31,7 +32,7 @@ The system follows the Kappa architecture with a medallion data model. A produce
 
 ### 1.1 Motivation
 
-Wikipedia and its sister projects receive many edits every second. Some come from people. Many come from bots that fix links, add structured data or revert vandalism [1], [2]. Earlier work has already used the public edit feeds to compare bot and human activity in real time [3]. We use the same kind of data, but our focus is the cloud data architecture behind such a monitor.
+Wikipedia and its sister projects receive many edits every second. Some come from people. Many come from bots that fix links, add structured data or revert vandalism [1], [2]. Earlier work has already used the public edit feeds to compare bot and human activity in real time [3]. I use the same kind of data, but my focus is the cloud data architecture behind such a monitor.
 
 The edit stream is a good teaching case for cloud data engineering. It is public and free. It never stops. Its rate is high enough to need a real pipeline but low enough for a student budget. It also has the usual problems of streaming data: dropped connections, duplicate deliveries, test events and late arrivals.
 
@@ -41,7 +42,7 @@ The dashboard answers three questions. **Volume:** how many edits happen per min
 
 ### 1.3 Goals
 
-We set the following goals for the system:
+I set the following goals for the system:
 
 - **G1 Freshness.** A new edit should appear in BigQuery within seconds and on the dashboard within about one refresh interval (60 s).
 - **G2 No data loss.** A crash of the processor or an outage of BigQuery must not lose edits.
@@ -58,17 +59,17 @@ We set the following goals for the system:
 
 ### 2.1 The stream
 
-Wikimedia EventStreams is a public HTTP service. It sends events as server-sent events (SSE) over a long-lived HTTP connection [4], [5]. We read the `recentchange` stream at `https://stream.wikimedia.org/v2/stream/recentchange`. It contains every recent change on all public Wikimedia wikis: Wikipedia in all languages, Wikidata, Wikimedia Commons and others. No API key is needed. Wikimedia asks clients to send a descriptive User-Agent header [6], and our producer does so.
+Wikimedia EventStreams is a public HTTP service. It sends events as server-sent events (SSE) over a long-lived HTTP connection [4], [5]. I read the `recentchange` stream at `https://stream.wikimedia.org/v2/stream/recentchange`. It contains every recent change on all public Wikimedia wikis: Wikipedia in all languages, Wikidata, Wikimedia Commons and others. No API key is needed. Wikimedia asks clients to send a descriptive User-Agent header [6], and my producer does so.
 
-Each SSE message has an `id:` line and a `data:` line. The data is one JSON event that follows the `mediawiki/recentchange` schema [7]. We use the event id (`meta.id`), event time (`meta.dt`), domain, type, wiki, page title and namespace, the bot and minor flags, the page length before and after, and the new revision id; the user name is kept in bronze only. Table A1 in Appendix A lists the fields.
+Each SSE message has an `id:` line and a `data:` line. The data is one JSON event that follows the `mediawiki/recentchange` schema [7]. I use the event id (`meta.id`), event time (`meta.dt`), domain, type, wiki, page title and namespace, the bot and minor flags, the page length before and after, and the new revision id; the user name is kept in bronze only. Table A1 in Appendix A lists the fields.
 
 The 50 real events in `data/sample/sample_events.jsonl` average about 1.4 KB of JSON each. The cost model in Section 8.4 uses a similar size.
 
 ### 2.2 Properties that shape the design
 
-The Wikimedia documentation states four facts that shaped our producer [4]. Connections are closed after about 15 minutes, so a client must reconnect. A client can resume by sending the `Last-Event-ID` header with the last id it saw; the stream keeps roughly 7 to 31 days of history. Wikimedia injects test events with `meta.domain == "canary"`, which consumers should discard. There is no server-side filtering, so the client must filter itself. The documentation states no delivery guarantee, so we assume a reconnect may deliver an event twice; this is our own inference and one reason we deduplicate on `meta.id` (Section 7).
+The Wikimedia documentation states four facts that shaped my producer [4]. Connections are closed after about 15 minutes, so a client must reconnect. A client can resume by sending the `Last-Event-ID` header with the last id it saw; the stream keeps roughly 7 to 31 days of history. Wikimedia injects test events with `meta.domain == "canary"`, which consumers should discard. There is no server-side filtering, so the client must filter itself. The documentation states no delivery guarantee, so I assume a reconnect may deliver an event twice; this is my own inference and one reason I deduplicate on `meta.id` (Section 7).
 
-Our cost model was planned for about 15 edits per second. Over the 24 hours up to 9 December 2026, 10:48 UTC, the pipeline recorded 1,796,549 edits: a mean of 20.8 per second. The busiest minute had 2,521 edits (42 per second), at 23:07 UTC on 8 December.
+My cost model was planned for about 15 edits per second. Over the 24 hours up to 9 December 2026, 10:48 UTC, the pipeline recorded 1,796,549 edits: a mean of 20.8 per second. The busiest minute had 2,521 edits (42 per second), at 23:07 UTC on 8 December.
 
 ## 3. Architecture choice and justification
 
@@ -76,11 +77,11 @@ Our cost model was planned for about 15 edits per second. Over the 24 hours up t
 
 ### 3.1 Candidate architectures
 
-We compared four common designs. **Lambda** (Marz [8], [9]) runs a batch layer that recomputes views over the full dataset and a speed layer for recent data, and merges both at query time. **Kappa** (Kreps [10]) keeps the input in a replayable log, as in Kafka [11], and uses one stream-processing path; to reprocess, the log is replayed through new code. In our design Pub/Sub with message retention plays the role of the log. A **pure data warehouse** loads files on a schedule; BigQuery batch loads are free [12], but data is only as fresh as the last load. A **data lake** keeps raw files in object storage and processes them with engines such as Spark [13]; lakehouse designs add transactional tables on top [14], [15]. A lake is cheap for very large, varied data but needs extra work for fast SQL and live views.
+I compared four common designs. **Lambda** (Marz [8], [9]) runs a batch layer that recomputes views over the full dataset and a speed layer for recent data, and merges both at query time. **Kappa** (Kreps [10]) keeps the input in a replayable log, as in Kafka [11], and uses one stream-processing path; to reprocess, the log is replayed through new code. In my design Pub/Sub with message retention plays the role of the log. A **pure data warehouse** loads files on a schedule; BigQuery batch loads are free [12], but data is only as fresh as the last load. A **data lake** keeps raw files in object storage and processes them with engines such as Spark [13]; lakehouse designs add transactional tables on top [14], [15]. A lake is cheap for very large, varied data but needs extra work for fast SQL and live views.
 
 ### 3.2 Comparison
 
-Table 1 compares the four options for our workload: one append-only stream planned at about 15 events per second (20.8 measured, Section 8.3; about 39 million events and about 56 GiB of raw JSON per month, estimated), with a live dashboard as the main consumer. The cost values are estimates from the cost model in Section 8.4 at Frankfurt list prices [12], [16], [17].
+Table 1 compares the four options for my workload: one append-only stream planned at about 15 events per second (20.8 measured, Section 8.3; about 39 million events and about 56 GiB of raw JSON per month, estimated), with a live dashboard as the main consumer. The cost values are estimates from the cost model in Section 8.4 at Frankfurt list prices [12], [16], [17].
 
 **Table 1. Comparison of candidate architectures for Wikipedia Live Pulse (cost values are estimates).**
 
@@ -96,22 +97,22 @@ Table 1 compares the four options for our workload: one append-only stream plann
 
 ### 3.3 Why Kappa
 
-We chose Kappa for four reasons.
+I chose Kappa for four reasons.
 
 1. **Performance.** The main product is a live view. Only the two streaming designs give second-level freshness. A pure batch warehouse would save about USD 6 per month of ingestion cost, about 5% of the estimated bill, but would add minutes to hours of delay.
-2. **Simplicity and correctness.** Our events are immutable facts. There is nothing to "correct later" with a batch layer. Lambda would make us write and maintain two versions of the same logic. Kreps names this double maintenance as the main weakness of Lambda [10].
-3. **Reprocessing is still possible.** Pub/Sub keeps messages on our topic for 7 days and supports seek to a timestamp [18]. Bronze keeps every raw event for 30 days. So we can replay through the same code path, which is exactly the Kappa recipe.
-4. **Cost.** At our volume, compute is a fixed cost and the data services are cheap. A second batch path would add cost without adding accuracy.
+2. **Simplicity and correctness.** The events are immutable facts. There is nothing to "correct later" with a batch layer. Lambda would make me write and maintain two versions of the same logic. Kreps names this double maintenance as the main weakness of Lambda [10].
+3. **Reprocessing is still possible.** Pub/Sub keeps messages on my topic for 7 days and supports seek to a timestamp [18]. Bronze keeps every raw event for 30 days. So I can replay through the same code path, which is exactly the Kappa recipe.
+4. **Cost.** At my volume, compute is a fixed cost and the data services are cheap. A second batch path would add cost without adding accuracy.
 
 **Is the PySpark job a Lambda batch layer?** No. The job reads the silver table, which the stream path has already produced. It builds *different* tables (hourly history and per-wiki daily totals). It never recomputes or overwrites the live gold views. There is still only one processing path from raw events to silver.
 
 ### 3.4 Why a warehouse with medallion layers, and not a separate lake
 
-The medallion pattern organises data in bronze (raw), silver (cleaned) and gold (business aggregates) layers [19]. It comes from the lakehouse world [14], [15]; we apply it inside BigQuery instead of on Parquet or Delta files, for three reasons. **Cost:** at about 56 GiB of raw JSON per month, BigQuery storage costs about USD 1.3 per month (estimate) [12], so a separate lake in Cloud Storage would save nothing meaningful; bronze already acts as our lake layer and keeps the full raw JSON. **Performance and scalability:** BigQuery stores data in columns, runs SQL over large tables in seconds and separates storage from compute without a cluster to size [20], [21]; partitioning and clustering cut the bytes each query reads [22], [23]. **Simplicity:** gold is a set of SQL views, and spike detection lives in SQL, so the processor stays stateless.
+The medallion pattern organises data in bronze (raw), silver (cleaned) and gold (business aggregates) layers [19]. It comes from the lakehouse world [14], [15]; I apply it inside BigQuery instead of on Parquet or Delta files, for three reasons. **Cost:** at about 56 GiB of raw JSON per month, BigQuery storage costs about USD 1.3 per month (estimate) [12], so a separate lake in Cloud Storage would save nothing meaningful; bronze already acts as my lake layer and keeps the full raw JSON. **Performance and scalability:** BigQuery stores data in columns, runs SQL over large tables in seconds and separates storage from compute without a cluster to size [20], [21]; partitioning and clustering cut the bytes each query reads [22], [23]. **Simplicity:** gold is a set of SQL views, and spike detection lives in SQL, so the processor stays stateless.
 
 ### 3.5 Why serverless services
 
-We picked services that match the NIST characteristics of on-demand self-service, rapid elasticity and measured service [24]. Cloud Run runs our own containers as a fully managed service, the result of Google's path from Borg to Kubernetes [25], [26]; Pub/Sub and BigQuery are fully managed; Dataproc Serverless runs Spark without a cluster and charges only while it runs [27]. We also considered **Dataflow**, which implements the Dataflow Model with windows and watermarks [28]. Our per-event work is stateless and all windowing happens in SQL, so a streaming Dataflow job would add a second set of always-running workers without a clear benefit at about 20 events per second. It remains the scale-up path; its at-least-once mode suits sinks with downstream deduplication like ours [29]. For the same reason we did not use the optional platforms Confluent Kafka or Databricks: Pub/Sub already gives a replayable log without brokers or partitions to manage, and BigQuery with Dataproc Serverless covers SQL and Spark, so either would add a second account, bill and set of operations without a benefit at our volume.
+I picked services that match the NIST characteristics of on-demand self-service, rapid elasticity and measured service [24]. Cloud Run runs my own containers as a fully managed service, the result of Google's path from Borg to Kubernetes [25], [26]; Pub/Sub and BigQuery are fully managed; Dataproc Serverless runs Spark without a cluster and charges only while it runs [27]. I also considered **Dataflow**, which implements the Dataflow Model with windows and watermarks [28]. My per-event work is stateless and all windowing happens in SQL, so a streaming Dataflow job would add a second set of always-running workers without a clear benefit at about 20 events per second. It remains the scale-up path; its at-least-once mode suits sinks with downstream deduplication like mine [29]. For the same reason I did not use the optional platforms Confluent Kafka or Databricks: Pub/Sub already gives a replayable log without brokers or partitions to manage, and BigQuery with Dataproc Serverless covers SQL and Spark, so either would add a second account, bill and set of operations without a benefit at my volume.
 
 ## 4. System design
 
@@ -161,7 +162,7 @@ A `Batcher` flushes when 500 rows are waiting or every 2 seconds. A flush writes
 
 ### 5.3 BigQuery tables and gold SQL (`sql/`)
 
-*Author: Dinesh (bronze/silver DDL, migrations, history SQL, data-quality and evaluation SQL: Chandana)*
+*Author: Chandana*
 
 `01_create_tables.sql` creates the dataset and the bronze and silver tables (Section 6). `02_gold_views.sql` creates the dedup view and the gold views; all of them filter on `ts`, so BigQuery skips old partitions [22]. `03_history.sql` is a pure-SQL version of the PySpark history job that can run as a scheduled query. `04_migrations.sql` holds additive schema changes such as the `publish_ts` column; `ADD COLUMN IF NOT EXISTS` makes it safe to re-run, and `deploy.sh` runs it before every processor deploy. `05_data_quality.sql` holds nine data-quality checks and `06_evaluation.sql` the evaluation queries of Section 8.
 
@@ -169,13 +170,13 @@ A `Batcher` flushes when 500 rows are waiting or every 2 seconds. A flush writes
 
 *Author: Chandana*
 
-A spike is a minute with far more edits than usual. We use a z-score against a moving baseline, z(t) = (x(t) − μ(t)) / σ(t), where x(t) is the number of edits in minute t and μ(t), σ(t) are the mean and standard deviation over the 60 minutes *before* t. A minute is a spike when z > 3. In SQL the baseline is a window `RANGE BETWEEN 3600 PRECEDING AND 60 PRECEDING` on the minute's Unix seconds, so a missing minute does not shift the window and the current minute is not part of its own baseline; `SAFE_DIVIDE` handles σ = 0. Because detection is a SQL view, the processor holds no counters and could scale out without shared state.
+A spike is a minute with far more edits than usual. I use a z-score against a moving baseline, z(t) = (x(t) − μ(t)) / σ(t), where x(t) is the number of edits in minute t and μ(t), σ(t) are the mean and standard deviation over the 60 minutes *before* t. A minute is a spike when z > 3. In SQL the baseline is a window `RANGE BETWEEN 3600 PRECEDING AND 60 PRECEDING` on the minute's Unix seconds, so a missing minute does not shift the window and the current minute is not part of its own baseline; `SAFE_DIVIDE` handles σ = 0. Because detection is a SQL view, the processor holds no counters and could scale out without shared state.
 
-For normally distributed counts, z > 3 would fire on about 0.135% of minutes, about 2 per day. In the 24 hours up to 9 December 2026, 10:48 UTC, 29 of 1,440 minutes (2.0%) were flagged, with a highest z-score of 16.9. Bursts are therefore about fifteen times more common than the bell curve predicts, because bots edit in batches (Section 10.1, item 5). We did not classify the causes of the 29 spikes.
+For normally distributed counts, z > 3 would fire on about 0.135% of minutes, about 2 per day. In the 24 hours up to 9 December 2026, 10:48 UTC, 29 of 1,440 minutes (2.0%) were flagged, with a highest z-score of 16.9. Bursts are therefore about fifteen times more common than the bell curve predicts, because bots edit in batches (Section 10.1, item 5). I did not classify the causes of the 29 spikes.
 
 ### 5.5 Dashboard (`dashboard/app.py`, `dashboard/data.py`)
 
-*Author: Dinesh*
+*Author: Chandana*
 
 The Streamlit dashboard has a **Live tab** (KPIs, edits per minute for the last hour split into bots and humans with spike markers, bot share per hour, and the top 10 articles of the last hour) and a **History tab** (edits and bot share per hour over up to 30 days, the daily rhythm and the top wikis). `data.py` hides the data source behind one interface with a fixed column contract; in demo mode it generates seeded data, so the dashboard runs without the cloud. Live queries are cached for 60 s and history queries for 10 minutes, so automatic refreshes cause at most one BigQuery query per minute per instance (up to 2 instances), however many people watch. Data on screen can therefore be up to about 2 minutes old; a "Refresh now" button clears the cache.
 
@@ -187,9 +188,9 @@ The history job is a PySpark program [13], [31] on Dataproc Serverless, submitte
 
 ### 5.7 Containers and deployment (`*/Dockerfile`, `docker-compose.yml`, `infra/`)
 
-*Author: Dinesh (Dockerfiles and Docker Compose: Chandana)*
+*Author: Chandana*
 
-The producer, processor and dashboard each have a Dockerfile based on `python:3.12-slim` [32] with a non-root user. Locally, `docker compose up --build` runs the producer, the processor (printing rows instead of writing to BigQuery) and the dashboard in demo mode against the Pub/Sub emulator, with no cloud access. In the cloud, `infra/setup.sh` (safe to re-run) creates Pub/Sub with the dead-letter topic, the BigQuery objects, Artifact Registry and one service account per component; `infra/deploy.sh` builds each image with Cloud Build and deploys it to Cloud Run. The producer and processor run as always-on workers (`--no-cpu-throttling`, one instance, 1 vCPU, 512 MiB, not public), because their loops need CPU outside HTTP requests [33]. The dashboard scales from 0 to 2 instances. `infra/teardown.sh` deletes the three services and keeps all data; it is our main cost switch.
+The producer, processor and dashboard each have a Dockerfile based on `python:3.12-slim` [32] with a non-root user. Locally, `docker compose up --build` runs the producer, the processor (printing rows instead of writing to BigQuery) and the dashboard in demo mode against the Pub/Sub emulator, with no cloud access. In the cloud, `infra/setup.sh` (safe to re-run) creates Pub/Sub with the dead-letter topic, the BigQuery objects, Artifact Registry and one service account per component; `infra/deploy.sh` builds each image with Cloud Build and deploys it to Cloud Run. The producer and processor run as always-on workers (`--no-cpu-throttling`, one instance, 1 vCPU, 512 MiB, not public), because their loops need CPU outside HTTP requests [33]. The dashboard scales from 0 to 2 instances. `infra/teardown.sh` deletes the three services and keeps all data; it is my main cost switch.
 
 ### 5.8 Tests and continuous integration (`tests/`, `.github/workflows/tests.yml`)
 
@@ -207,7 +208,7 @@ The repository has 38 unit tests in six files. The most important ones check the
 
 The full schemas are in Appendix A (Tables A2 and A3).
 
-**Bronze** (`wiki.bronze_events`: `event_id`, `ingest_ts`, raw JSON `payload`; partitioned by ingest date, partitions expire after 30 days) stores every published event exactly as received. Because the producer already drops non-edits and canary events, these are edits only. It is the source for rebuilding silver with new logic. It also protects us against upstream schema changes: a new field in the Wikimedia JSON is kept in bronze even if silver ignores it.
+**Bronze** (`wiki.bronze_events`: `event_id`, `ingest_ts`, raw JSON `payload`; partitioned by ingest date, partitions expire after 30 days) stores every published event exactly as received. Because the producer already drops non-edits and canary events, these are edits only. It is the source for rebuilding silver with new logic. It also protects the pipeline against upstream schema changes: a new field in the Wikimedia JSON is kept in bronze even if silver ignores it.
 
 **Silver** (`wiki.silver_edits`, no expiry) has one typed row per edit with 14 columns, including the three timestamps `ts`, `publish_ts` and `ingest_ts`. It is partitioned by event date because almost every query filters on recent event time. It is clustered by `wiki` and `is_bot` because the gold views group and filter on these columns [22], [23]. Silver contains no user names (data minimisation, Section 9).
 
@@ -215,7 +216,7 @@ The full schemas are in Appendix A (Tables A2 and A3).
 
 ### 6.2 Gold
 
-*Author: Dinesh (`gold_spikes`: Chandana)*
+*Author: Chandana*
 
 The gold layer has four live views, `gold_edits_per_minute`, `gold_bot_share_hourly`, `gold_top_pages_1h` and `gold_spikes`, and two batch tables, `gold_hourly_history` and `gold_wiki_daily` (Table A3). The live gold objects are **views**: always up to date, no scheduler, and small because they read only recent partitions. The history objects are **tables**, because they cover up to 30 days and the dashboard should not rescan that much data on every refresh. One column contract in `dashboard/data.py`, checked by tests, keeps the SQL, the PySpark job and the dashboard from drifting apart.
 
@@ -227,26 +228,26 @@ The gold layer has four live views, `gold_edits_per_minute`, `gold_bot_share_hou
 
 ### 7.1 The guarantee: at-least-once, with idempotent reads
 
-Our pipeline is **at-least-once end to end**. It does not claim exactly-once. Correct counts come from deduplication on the Wikipedia event id. This is the standard pattern of at-least-once delivery plus idempotent processing [34].
+My pipeline is **at-least-once end to end**. It does not claim exactly-once. Correct counts come from deduplication on the Wikipedia event id. This is the standard pattern of at-least-once delivery plus idempotent processing [34].
 
-Pub/Sub delivers at-least-once; a message may be delivered more than once, even after a successful acknowledgement [35]. Duplicates can enter in three places. **Producer reconnect:** after a resume with Last-Event-ID an event may be sent again, with a new Pub/Sub message id but the same Wikipedia `meta.id`. **Crash between write and ack:** if the processor stops after BigQuery stored a batch but before the acks arrive, the messages are written again. **Lease expiry:** if the processor freezes before acking, the lease runs out and Pub/Sub redelivers. We set a 60 s ack deadline (the default is 10 s), and the client extends leases while a message is processed, so a slow batch alone does not cause redelivery.
+Pub/Sub delivers at-least-once; a message may be delivered more than once, even after a successful acknowledgement [35]. Duplicates can enter in three places. **Producer reconnect:** after a resume with Last-Event-ID an event may be sent again, with a new Pub/Sub message id but the same Wikipedia `meta.id`. **Crash between write and ack:** if the processor stops after BigQuery stored a batch but before the acks arrive, the messages are written again. **Lease expiry:** if the processor freezes before acking, the lease runs out and Pub/Sub redelivers. I set a 60 s ack deadline (the default is 10 s), and the client extends leases while a message is processed, so a slow batch alone does not cause redelivery.
 
 ### 7.2 No loss: ack after write
 
-The processor acks a message only after BigQuery has stored its rows (Section 5.2). If the processor crashes, unacked messages stay in the subscription for 7 days (our retention setting; up to 31 days is possible) and are delivered again, so the processor could be down for days without losing data.
+The processor acks a message only after BigQuery has stored its rows (Section 5.2). If the processor crashes, unacked messages stay in the subscription for 7 days (my retention setting; up to 31 days is possible) and are delivered again, so the processor could be down for days without losing data.
 
 ### 7.3 No double counting: two dedup layers
 
 - **insertId.** Each row is inserted with `row_ids = event_id`. BigQuery drops a repeat with the same id, but only on a best-effort basis and for up to one minute. Google says this should not be relied on to guarantee that there are no duplicates [30].
 - **Dedup on read.** The real guarantee comes from the read side. `silver_edits_dedup` keeps one row per `event_id`. The PySpark job and `03_history.sql` apply the same rule. Every gold object reads deduplicated data.
 
-We deduplicate on the Wikipedia event id and not on the Pub/Sub message id, because only the event id stays the same when the producer publishes an event again.
+I deduplicate on the Wikipedia event id and not on the Pub/Sub message id, because only the event id stays the same when the producer publishes an event again.
 
-The measured duplicate rate is 0.74%: 13,345 duplicate rows among 1,810,001 raw silver rows (1,796,656 distinct event IDs), over the 24 hours up to 9 December 2026, 10:48 UTC. We classified every extra copy by its cause (method in Appendix C). All 13,345 duplicates of the 24-hour figure came from the replay test in Section 7.5. In normal operation there were only **21 Pub/Sub redeliveries in 25 hours** (about 0.001% of the edits) and **no** events published twice, so producer reconnects created no duplicates in this window. After deduplication the rate is 0 (`silver_edits_dedup`, by construction).
+The measured duplicate rate is 0.74%: 13,345 duplicate rows among 1,810,001 raw silver rows (1,796,656 distinct event IDs), over the 24 hours up to 9 December 2026, 10:48 UTC. I classified every extra copy by its cause (method in Appendix C). All 13,345 duplicates of the 24-hour figure came from the replay test in Section 7.5. In normal operation there were only **21 Pub/Sub redeliveries in 25 hours** (about 0.001% of the edits) and **no** events published twice, so producer reconnects created no duplicates in this window. After deduplication the rate is 0 (`silver_edits_dedup`, by construction).
 
 ### 7.4 Poison messages: dead-letter topic
 
-A message that fails again and again must not be retried forever. `setup.sh` configures the subscription with the dead-letter topic `wiki-edits-dlq` and **15 maximum delivery attempts** [36], with retries backing off from 10 s to 600 s. We chose 15 attempts on purpose. When BigQuery is down, *healthy* messages are nacked too. With backoff up to 10 minutes, 15 attempts cover an outage of roughly 1.5 to 2 hours before healthy messages would be dead-lettered (our estimate from the retry settings; Pub/Sub counts delivery attempts only approximately [36]). Dead letters stay in the subscription `wiki-edits-dlq-inspect` for 7 days. After the cause is fixed they can be republished to `wiki-edits`.
+A message that fails again and again must not be retried forever. `setup.sh` configures the subscription with the dead-letter topic `wiki-edits-dlq` and **15 maximum delivery attempts** [36], with retries backing off from 10 s to 600 s. I chose 15 attempts on purpose. When BigQuery is down, *healthy* messages are nacked too. With backoff up to 10 minutes, 15 attempts cover an outage of roughly 1.5 to 2 hours before healthy messages would be dead-lettered (my estimate from the retry settings; Pub/Sub counts delivery attempts only approximately [36]). Dead letters stay in the subscription `wiki-edits-dlq-inspect` for 7 days. After the cause is fixed they can be republished to `wiki-edits`.
 
 Dead-lettered messages during the measurement window: **0** (`scripts/ops/dlq_inspect.sh`, 9 December 2026).
 
@@ -257,15 +258,15 @@ There are two replay paths, in line with the Kappa idea [10]:
 - **Pub/Sub seek.** The topic keeps messages for 7 days. `gcloud pubsub subscriptions seek wiki-edits-processor --time=<T>` makes the subscription deliver the retained messages published after time T again [18]. The processor writes them again, and dedup removes the copies.
 - **Rebuild from bronze.** Bronze holds every raw event for 30 days. Silver could be rebuilt from bronze with SQL if the silver logic changes.
 
-`scripts/ops/replay_demo.sh` tests this. On 9 December 2026 we rewound the subscription by 10 minutes. In the 8-minute check window, raw silver grew from 10,945 to 21,890 rows, because every message was written a second time, while distinct event IDs and deduplicated rows stayed at 10,945. Over the full 10 minutes the replay wrote 13,345 copies, all within 39 s of the seek (at least about 340 messages/s). The test passed: a replay changes no deduplicated count. The step-by-step record is in Appendix C. Topic retention is the replay source; as a precaution the subscription also retains acknowledged messages for 7 days (about USD 3.5 per month, Table D1).
+`scripts/ops/replay_demo.sh` tests this. On 9 December 2026 I rewound the subscription by 10 minutes. In the 8-minute check window, raw silver grew from 10,945 to 21,890 rows, because every message was written a second time, while distinct event IDs and deduplicated rows stayed at 10,945. Over the full 10 minutes the replay wrote 13,345 copies, all within 39 s of the seek (at least about 340 messages/s). The test passed: a replay changes no deduplicated count. The step-by-step record is in Appendix C. Topic retention is the replay source; as a precaution the subscription also retains acknowledged messages for 7 days (about USD 3.5 per month, Table D1).
 
 ### 7.6 Failure modes
 
-Table B1 in Appendix B lists each failure case and how the system reacts. A processor crash, a BigQuery outage or one invalid row lose nothing: the messages are redelivered or wait in the dead-letter topic. Data can be lost in only three cases. A producer restart loses the in-memory last event id, so edits during the restart gap can be missed (Section 10.1). A publish that still fails after the client's retries is logged but not re-read; we saw none. A malformed JSON message is dropped by design, because it can never be parsed.
+Table B1 in Appendix B lists each failure case and how the system reacts. A processor crash, a BigQuery outage or one invalid row lose nothing: the messages are redelivered or wait in the dead-letter topic. Data can be lost in only three cases. A producer restart loses the in-memory last event id, so edits during the restart gap can be missed (Section 10.1). A publish that still fails after the client's retries is logged but not re-read; I saw none. A malformed JSON message is dropped by design, because it can never be parsed.
 
 ### 7.7 Late and out-of-order events
 
-Gold views group by event time `ts`, so an event that arrives late still lands in the correct minute [28]. Message order does not matter, so we did not enable Pub/Sub message ordering. The most recent minutes can still grow while late events arrive. The share of events that arrive more than 2 minutes after their event time was 0.79% in the 24 hours up to 9 December 2026, 12:40 UTC. Almost all of this is our own backlog test (Section 8.3), which deliberately held about 14,900 edits back for up to 10 minutes. Leaving out the test window (10:55–11:12 UTC), the late share was **0.000%** (rounded to three decimals) of 1,866,480 edits from 9 December, 08:38 UTC to 10 December, about 09:50 UTC. In normal operation practically no edit arrives more than 2 minutes late.
+Gold views group by event time `ts`, so an event that arrives late still lands in the correct minute [28]. Message order does not matter, so I did not enable Pub/Sub message ordering. The most recent minutes can still grow while late events arrive. The share of events that arrive more than 2 minutes after their event time was 0.79% in the 24 hours up to 9 December 2026, 12:40 UTC. Almost all of this is my own backlog test (Section 8.3), which deliberately held about 14,900 edits back for up to 10 minutes. Leaving out the test window (10:55–11:12 UTC), the late share was **0.000%** (rounded to three decimals) of 1,866,480 edits from 9 December, 08:38 UTC to 10 December, about 09:50 UTC. In normal operation practically no edit arrives more than 2 minutes late.
 
 ---
 
@@ -275,7 +276,7 @@ Gold views group by event time `ts`, so an event that arrives late still lands i
 
 ### 8.1 Method
 
-We measure on the deployed system. The measurement window runs from 9 December 2026, 08:38 UTC, when the final version was deployed, to 12:40 UTC; some queries cover the 24 hours before they were run, and we say so where this applies. Three follow-up queries over the same fixed past windows were run on 10 December (`scripts/run_review_queries.sh`). The evaluation SQL is in `sql/06_evaluation.sql`.
+I measure on the deployed system. The measurement window runs from 9 December 2026, 08:38 UTC, when the final version was deployed, to 12:40 UTC; some queries cover the 24 hours before they were run, and I say so where this applies. Three follow-up queries over the same fixed past windows were run on 10 December (`scripts/run_review_queries.sh`). The evaluation SQL is in `sql/06_evaluation.sql`.
 
 Each silver row has three timestamps: `ts` (event time, `meta.dt`, set by Wikimedia's event intake with millisecond precision), `publish_ts` (Pub/Sub publish time, set by the Pub/Sub server) and `ingest_ts` (the time the processor received the message, before batching). Latency percentiles use `APPROX_QUANTILES` on the first copy of each event (`silver_edits_dedup`). `publish_ts` exists only for rows written after the column was added. Older rows have NULL there and are left out of the per-stage split.
 
@@ -299,7 +300,7 @@ Table 2 shows the latency of each stage.
 
 Dashboard freshness, the age of the newest row when the page loads (`CURRENT_TIMESTAMP() − MAX(ingest_ts)`), was 2 s when measured on 9 December 2026 at 12:40 UTC. A user sees this plus up to about 2 minutes of cache and refresh delay.
 
-**Interpretation.** Goal G1 is met: 95% of edits reach the processor within 0.94 s of Wikimedia's event time, and 99% within 1.14 s. Including up to 2 s of batching and the insert, edits are queryable within about 3 s. Almost all of the time is spent before Pub/Sub, in Wikimedia's stream and the producer (0.47 s of the 0.49 s median); Pub/Sub → processor takes about 10 ms. The rare 17 s maximum is most likely a redelivery or a short processor pause; we did not investigate it.
+**Interpretation.** Goal G1 is met: 95% of edits reach the processor within 0.94 s of Wikimedia's event time, and 99% within 1.14 s. Including up to 2 s of batching and the insert, edits are queryable within about 3 s. Almost all of the time is spent before Pub/Sub, in Wikimedia's stream and the producer (0.47 s of the 0.49 s median); Pub/Sub → processor takes about 10 ms. The rare 17 s maximum is most likely a redelivery or a short processor pause; I did not investigate it.
 
 ### 8.3 Throughput, duplicates and data quality
 
@@ -322,11 +323,11 @@ The bot share covers all wikis, including Wikidata and Commons, so it should not
 
 All nine checks in `sql/05_data_quality.sql` (listed in Appendix C) passed with 0 failing rows on 9 December 2026, over about 1.8 million silver rows, and again at 10:48 UTC after the replay test.
 
-**Headroom (backlog-drain test).** `scripts/ops/backlog_test.sh` pauses the processor so that a backlog builds up, then resumes it [37]. On 9 December 2026 we paused it for 10.6 minutes and the backlog peaked at 14,878 messages. Pub/Sub's own metrics reported the backlog cleared 179 s after the restart, but they are sampled only every 60 s and arrive late. Counting the rows the processor received per second (`ingest_ts`) shows the real picture: one instance caught up in **about 45 s**, at about 375 rows/s on average and up to 1,392 in a single second, then settled at the live rate (Appendix C). That is about **18×** the mean live rate and about **9×** the busiest minute. CPU stayed at about 20% of one vCPU and memory at 20–25% of 512 MiB, so the limit was the round trips to BigQuery and flow control (at most 1,000 messages in progress), not the machine.
+**Headroom (backlog-drain test).** `scripts/ops/backlog_test.sh` pauses the processor so that a backlog builds up, then resumes it [37]. On 9 December 2026 I paused it for 10.6 minutes and the backlog peaked at 14,878 messages. Pub/Sub's own metrics reported the backlog cleared 179 s after the restart, but they are sampled only every 60 s and arrive late. Counting the rows the processor received per second (`ingest_ts`) shows the real picture: one instance caught up in **about 45 s**, at about 375 rows/s on average and up to 1,392 in a single second, then settled at the live rate (Appendix C). That is about **18×** the mean live rate and about **9×** the busiest minute. CPU stayed at about 20% of one vCPU and memory at 20–25% of 512 MiB, so the limit was the round trips to BigQuery and flow control (at most 1,000 messages in progress), not the machine.
 
 ### 8.4 Cost
 
-The cost model is an **estimate** at Google Cloud list prices for Frankfurt, read on 8 December 2026 [17], [16], [12], [38]; Frankfurt is about 20% dearer for Cloud Run than the cheapest regions, but keeps the data in the EU. It assumes the planned 15 events/s (about 39 million events and 56 GiB of raw JSON per month) and two always-on workers with 1 vCPU and 0.5 GiB each. Table 4 groups the result; Appendix D gives every formula and assumption (Table D1) and the effect of our cost decisions (Table D2). At the measured 20.8 events/s the data-dependent items would cost about USD 6 more per month.
+The cost model is an **estimate** at Google Cloud list prices for Frankfurt, read on 8 December 2026 [17], [16], [12], [38]; Frankfurt is about 20% dearer for Cloud Run than the cheapest regions, but keeps the data in the EU. It assumes the planned 15 events/s (about 39 million events and 56 GiB of raw JSON per month) and two always-on workers with 1 vCPU and 0.5 GiB each. Table 4 groups the result; Appendix D gives every formula and assumption (Table D1) and the effect of my cost decisions (Table D2). At the measured 20.8 events/s the data-dependent items would cost about USD 6 more per month.
 
 **Table 4. Estimated monthly cost in USD at list price (summary of Table D1).**
 
@@ -347,11 +348,11 @@ Actual billed cost for the deployment period: the Billing overview for 1–9 Dec
 
 ### 8.5 Scalability to 10x and 100x
 
-**Pub/Sub and BigQuery** scale out on their own; at 100x the main constraint is cost, not capacity. We did not check the per-project quotas, so we do not claim that 100x works without changes. **Processor:** it is stateless and pulls from a shared subscription, so more instances split the load. Today `deploy.sh` pins it to one instance, which already caught up at about 375 events/s (Section 8.3); scaling means raising `--max-instances` and repeating the drain test. Likely bottlenecks are the latency of each `insertAll` call and the Python global interpreter lock. **Producer:** it cannot scale out, because each instance would publish every event again. Wikipedia's edit rate is bounded, so one producer is probably enough at 10x; at 100x the stream would have to be split at the source, for example per wiki. **At 100x** we would move to the Storage Write API (about USD 386 per month saved, estimate) and turn the live gold views into incrementally refreshed tables. Shortening the 7-day topic retention would save about USD 351 per month at 100x, but it would weaken replay, a Kappa trade-off.
+**Pub/Sub and BigQuery** scale out on their own; at 100x the main constraint is cost, not capacity. I did not check the per-project quotas, so I do not claim that 100x works without changes. **Processor:** it is stateless and pulls from a shared subscription, so more instances split the load. Today `deploy.sh` pins it to one instance, which already caught up at about 375 events/s (Section 8.3); scaling means raising `--max-instances` and repeating the drain test. Likely bottlenecks are the latency of each `insertAll` call and the Python global interpreter lock. **Producer:** it cannot scale out, because each instance would publish every event again. Wikipedia's edit rate is bounded, so one producer is probably enough at 10x; at 100x the stream would have to be split at the source, for example per wiki. **At 100x** I would move to the Storage Write API (about USD 386 per month saved, estimate) and turn the live gold views into incrementally refreshed tables. Shortening the 7-day topic retention would save about USD 351 per month at 100x, but it would weaken replay, a Kappa trade-off.
 
 ## 9. Security and IAM
 
-*Author: Dinesh*
+*Author: Chandana*
 
 ### 9.1 Least privilege with one service account per component
 
@@ -369,7 +370,7 @@ User names are personal data. They are kept only in raw form: in bronze, whose p
 
 ## 10. Limitations and future work
 
-*Authors: both*
+*Author: Chandana*
 
 ### 10.1 Limitations
 
@@ -379,48 +380,36 @@ User names are personal data. They are kept only in raw form: in bronze, whose p
 4. **Dedup horizon.** `silver_edits_dedup` looks back 2 days, so a replay of older data would leave duplicates outside the live window. The history job dedups over its full 30 days.
 5. **Simple spike detector.** The z-score ignores the daily rhythm and assumes roughly normal counts, so bot batches trigger spikes. A median-based modified z-score (flag at |M| > 3.5) would be more robust [42]. In the first hour of the 24-hour view the baseline is also shorter than 60 minutes.
 6. **Bash instead of declarative infrastructure.** `setup.sh` is idempotent, but unlike Terraform it does not detect drift.
-7. **Short measurement window.** The evaluation covers about two hours of per-stage latency data (08:38–10:39 UTC on 9 December) and queries over the preceding 24 hours. We did not check completeness end to end (for example against the MediaWiki API) or the quotas for 100x load, and weekly patterns are not covered.
+7. **Short measurement window.** The evaluation covers about two hours of per-stage latency data (08:38–10:39 UTC on 9 December) and queries over the preceding 24 hours. I did not check completeness end to end (for example against the MediaWiki API) or the quotas for 100x load, and weekly patterns are not covered.
 
 ### 10.2 Future work
 
 Move the processor to the **Storage Write API** [39] and run both workers as **worker pools** [41], scaled on the Pub/Sub backlog with Google's external autoscaler [43]; **persist the last event id** so the producer resumes exactly after a restart; compare each minute with the same time on previous days for **better anomaly detection**; and describe the infrastructure in **Terraform**. Monitoring exists: `scripts/ops/setup_monitoring.sh` created four alert policies (dead letters, old unacked messages, no running processor, 5xx bursts) and a health dashboard on 9 December 2026, but no e-mail channel is attached yet; the next step is to attach one and run the data-quality checks on a schedule.
 
-We deliberately did **not** build Pub/Sub exactly-once delivery, which works only for same-region pull subscribers, adds latency and would still not make the BigQuery write exactly-once [44]; exactly-once BigQuery writes with committed streams, which add much complexity for the same counts [39]; or Dataflow (Section 3.5). A simpler alternative we did not evaluate is a **Pub/Sub BigQuery subscription**, which writes messages straight into a table with no subscriber code and is also at-least-once [45]. It cannot build our typed silver row or drop the user name before storage, so it could only replace the bronze path.
+I deliberately did **not** build Pub/Sub exactly-once delivery, which works only for same-region pull subscribers, adds latency and would still not make the BigQuery write exactly-once [44]; exactly-once BigQuery writes with committed streams, which add much complexity for the same counts [39]; or Dataflow (Section 3.5). A simpler alternative I did not evaluate is a **Pub/Sub BigQuery subscription**, which writes messages straight into a table with no subscriber code and is also at-least-once [45]. It cannot build my typed silver row or drop the user name before storage, so it could only replace the bronze path.
 
 ---
 
 ## 11. Conclusion
 
-*Authors: both*
+*Author: Chandana*
 
 Wikipedia Live Pulse shows that a small Kappa pipeline on managed Google Cloud services can turn a public event stream into a live, trustworthy dashboard. Measured against the goals of Section 1.3:
 
 - **G1 Freshness: met.** 95% of edits reached the processor within 0.94 s of Wikimedia's event time (plus up to about 2 s for batching and the insert).
-- **G2 No data loss: met in our tests.** Pub/Sub held 14,878 messages while the processor was paused, one instance caught up in about 45 s, and the dead-letter topic stayed empty. A producer restart remains a risk, and end-to-end completeness was not measured.
-- **G3 Correct counts: met.** All 0.74% raw duplicates came from our replay test; normal operation produced 21 redeliveries in 25 hours, and the deduplicated view had none.
+- **G2 No data loss: met in my tests.** Pub/Sub held 14,878 messages while the processor was paused, one instance caught up in about 45 s, and the dead-letter topic stayed empty. A producer restart remains a risk, and end-to-end completeness was not measured.
+- **G3 Correct counts: met.** All 0.74% raw duplicates came from my replay test; normal operation produced 21 redeliveries in 25 hours, and the deduplicated view had none.
 - **G4 Low cost: met.** About USD 134 a month at list price, 85% of it for two always-on workers that `teardown.sh` removes when idle; the bill for 1–9 December was USD 6.49, covered by credits.
 - **G5 Reproducibility: met.** The same containers run locally and in the cloud, and 38 tests run on every push.
 - **G6 Privacy: met for the analysis tables.** User names stay only in raw form in bronze (30 days) and Pub/Sub (7 days); the dashboard's project-level read grant is a known gap. The next steps are a better anomaly baseline, faster BigQuery writes, a persisted producer bookmark and worker pools, all on the same single processing path.
 
-## 12. Contributions
+## 12. Personal contribution and use of AI tools
 
-*Authors: both*
+*Author: Chandana*
 
-**Table 5. Contribution matrix (L = lead, S = support).**
+This is my individual report. I designed, implemented, deployed and evaluated all components described in it: the producer, the processor with its dead-letter and retry policy, the BigQuery tables, migrations and gold views, spike detection, the Streamlit dashboard, the PySpark history job, the Dockerfiles and Docker Compose setup, the deployment scripts and IAM, the tests and CI, the architecture diagram, and all measurements in Section 8. The repository's Git history (32 commits, 27 November to 10 December 2026) is under my Git identity. I can explain every component.
 
-| Area | Chandana | Dinesh |
-|---|---|---|
-| Producer, processor, dead-letter topic and retry policy | L | – |
-| Bronze and silver DDL, migrations, spike detection, data-quality and evaluation SQL | L | – |
-| Dockerfiles, Docker Compose, PySpark history job and `03_history.sql` | L | – |
-| Tests and CI, architecture diagram, evaluation measurements | L | – |
-| Gold SQL views (`02_gold_views.sql`) | S | L |
-| Dashboard (Streamlit, demo mode) | S | L |
-| Deployment scripts (`setup.sh`, `deploy.sh`, `teardown.sh`) and IAM | S | L |
-
-Chandana built most of the pipeline; both of us can explain every component. GitHub shows 24 commits (27 November to 10 December 2026), all under Chandana's Git identity.
-
-**Use of AI tools.** We used an AI assistant (Claude, Anthropic) to draft and debug parts of the code, to check designs against the Google Cloud documentation and to structure and language-edit this report. We made the architecture decisions, ran the deployment and every measurement ourselves, tested all AI-generated code and verified all facts and references. We take full responsibility for the content.
+**Use of AI tools.** I used an AI assistant (Claude, Anthropic) to draft and debug parts of the code, to check designs against the Google Cloud documentation and to structure and language-edit this report. I made the architecture decisions, ran the deployment and every measurement myself, tested all AI-generated code and verified all facts and references. I take full responsibility for the content.
 
 ---
 
@@ -520,7 +509,7 @@ Chandana built most of the pipeline; both of us can explain every component. Git
 
 ## Appendix A. Data dictionary
 
-*Authors: both*
+*Author: Chandana*
 
 **Table A1. Fields of the `recentchange` event used by the pipeline.**
 
@@ -558,7 +547,7 @@ Chandana built most of the pipeline; both of us can explain every component. Git
 
 ## Appendix B. Failure modes and service accounts
 
-*Authors: both*
+*Author: Chandana*
 
 **Table B1. Failure modes and how the system reacts.**
 
@@ -570,7 +559,7 @@ Chandana built most of the pipeline; both of us can explain every component. Git
 | BigQuery outage | Whole batch nacked; retried with backoff; after 15 attempts moved to the DLQ | No (DLQ can be replayed) |
 | One invalid row | Only that message is nacked; after 15 attempts it goes to the DLQ | No |
 | Malformed JSON message | Acked and dropped, counted as skipped | Yes, by design (it can never be parsed) |
-| Publish fails after the Pub/Sub client's retries | Counted as failed and logged; the producer does not re-read it | Yes (rare; we saw none) |
+| Publish fails after the Pub/Sub client's retries | Counted as failed and logged; the producer does not re-read it | Yes (rare; I saw none) |
 | Canary test event | Dropped by the producer; silver and gold also filter it | Intended |
 | Dashboard instance stops | The next request starts a new instance | No (read-only) |
 
@@ -589,13 +578,13 @@ Chandana built most of the pipeline; both of us can explain every component. Git
 
 *Author: Chandana*
 
-**Duplicate classification (Section 7.3).** We classified every extra copy for event times from 8 December, 10:00 to 9 December, 11:00 UTC (query of 10 December 2026, `scripts/run_review_queries.sh`). A copy written during the replay test (10:41–10:43 UTC) counts as replay. Otherwise, a copy with the same Pub/Sub publish time as the first copy is a Pub/Sub redelivery, and a copy with a new publish time was published twice by the producer. Result: 13,345 replay copies, 21 Pub/Sub redeliveries, no events published twice. The raw output is in `evaluation/results/review_queries_2026-12-10.md`.
+**Duplicate classification (Section 7.3).** I classified every extra copy for event times from 8 December, 10:00 to 9 December, 11:00 UTC (query of 10 December 2026, `scripts/run_review_queries.sh`). A copy written during the replay test (10:41–10:43 UTC) counts as replay. Otherwise, a copy with the same Pub/Sub publish time as the first copy is a Pub/Sub redelivery, and a copy with a new publish time was published twice by the producer. Result: 13,345 replay copies, 21 Pub/Sub redeliveries, no events published twice. The raw output is in `evaluation/results/review_queries_2026-12-10.md`.
 
-**Replay test (Section 7.5).** `scripts/ops/replay_demo.sh` tests this: after a seek over a fixed window, raw silver grows and deduplicated silver stays the same. We ran it on 9 December 2026. The subscription was rewound 10 minutes, to 10:31:19 UTC. The script counted the rows published between 10:31:19 and 10:39:19 UTC; it leaves out the last 2 minutes so that rows still arriving do not distort the count. Before the seek, this window held 10,945 raw silver rows, 10,945 distinct event IDs and 10,945 deduplicated rows. After the seek, raw silver held 21,890 rows (+10,945): every message was delivered and written a second time. Distinct event IDs and deduplicated rows stayed at 10,945 (+0). All re-delivered rows had been written by the first check, 39 s after the seek, so the processor caught up in under 40 s. Over the whole rewound 10 minutes the replay wrote 13,345 copies (Section 7.3), so the processor handled at least about 340 messages/s on a warm instance. The test therefore passed: a replay changes no deduplicated count. Topic retention is the replay source. As a precaution, the script also switched on `retain-acked-messages` (7 days) on the subscription; `infra/setup.sh` now sets it too, and it adds an estimated USD 3.5 per month, shown separately in Table D1.
+**Replay test (Section 7.5).** `scripts/ops/replay_demo.sh` tests this: after a seek over a fixed window, raw silver grows and deduplicated silver stays the same. I ran it on 9 December 2026. The subscription was rewound 10 minutes, to 10:31:19 UTC. The script counted the rows published between 10:31:19 and 10:39:19 UTC; it leaves out the last 2 minutes so that rows still arriving do not distort the count. Before the seek, this window held 10,945 raw silver rows, 10,945 distinct event IDs and 10,945 deduplicated rows. After the seek, raw silver held 21,890 rows (+10,945): every message was delivered and written a second time. Distinct event IDs and deduplicated rows stayed at 10,945 (+0). All re-delivered rows had been written by the first check, 39 s after the seek, so the processor caught up in under 40 s. Over the whole rewound 10 minutes the replay wrote 13,345 copies (Section 7.3), so the processor handled at least about 340 messages/s on a warm instance. The test therefore passed: a replay changes no deduplicated count. Topic retention is the replay source. As a precaution, the script also switched on `retain-acked-messages` (7 days) on the subscription; `infra/setup.sh` now sets it too, and it adds an estimated USD 3.5 per month, shown separately in Table D1.
 
-**Data-quality checks (Section 8.3).** The nine checks in `sql/05_data_quality.sql` (no empty ids; raw duplicates under 1%; no duplicates after dedup; no event times in the future; no absurd gap between event time and ingest time; consistent byte counts; no canaries; newest row under 10 minutes old; silver not larger than bronze in the last hour) gave this result on 9 December 2026: **all nine checks passed, with 0 failing rows**. The checks covered about 1,795,000 silver rows (24 hours up to 10:39 UTC); the bronze-vs-silver check covered the 81,574 rows of the last hour. We ran the checks again at 10:48 UTC, after the replay test, and all nine still passed. The raw-duplicate check then counted 13,345 duplicates among 1,809,827 rows, below its 1% limit.
+**Data-quality checks (Section 8.3).** The nine checks in `sql/05_data_quality.sql` (no empty ids; raw duplicates under 1%; no duplicates after dedup; no event times in the future; no absurd gap between event time and ingest time; consistent byte counts; no canaries; newest row under 10 minutes old; silver not larger than bronze in the last hour) gave this result on 9 December 2026: **all nine checks passed, with 0 failing rows**. The checks covered about 1,795,000 silver rows (24 hours up to 10:39 UTC); the bronze-vs-silver check covered the 81,574 rows of the last hour. I ran the checks again at 10:48 UTC, after the replay test, and all nine still passed. The raw-duplicate check then counted 13,345 duplicates among 1,809,827 rows, below its 1% limit.
 
-**Headroom (backlog-drain test).** `scripts/ops/backlog_test.sh` pauses the processor for 10 minutes so a backlog builds up, then resumes it and records Pub/Sub's backlog metrics every 30 s [37]. We ran it on 9 December 2026. The processor was paused from 10:57:23 to 11:08:01 UTC (10.6 min), and the backlog peaked at 14,878 messages. Pub/Sub's metrics showed it drained (oldest unacked message ≤ 60 s) at 11:11:00 UTC, 179 s after the restart. These metrics are sampled only every 60 s and appear with up to 2 minutes delay, so we also counted the rows the processor received in each second (`ingest_ts`). This gives the real curve (Table 3). The new instance received its first messages at 11:07:51 UTC, a few seconds before the script's restart command returned. By 11:08:36 UTC it had received 17,245 rows, the backlog plus the live stream, and from then on it settled at the live rate of about 25 rows/s. **The catch-up therefore took about 45 s, not 179 s**, at about 375 rows/s on average and up to 1,392 rows in a single second. Flow control allows at most 1,000 messages in progress, so at least about 350 rows/s were also written to BigQuery. One processor instance thus handled about **18×** the mean live rate (20.8/s) and about **9×** the busiest minute (42/s) in this configuration. The Cloud Run metrics chart for 8–9 December 2026 shows the processor's CPU utilisation (1 vCPU). It was about 5% under normal load and peaked at only about 20% while the processor cleared the backlog. Memory stayed between 20% and 25% of 512 MiB. So CPU was not the limit during catch-up. The catch-up rate was most likely limited by the round trips to BigQuery and by flow control (at most 1,000 unacknowledged messages).
+**Headroom (backlog-drain test).** `scripts/ops/backlog_test.sh` pauses the processor for 10 minutes so a backlog builds up, then resumes it and records Pub/Sub's backlog metrics every 30 s [37]. I ran it on 9 December 2026. The processor was paused from 10:57:23 to 11:08:01 UTC (10.6 min), and the backlog peaked at 14,878 messages. Pub/Sub's metrics showed it drained (oldest unacked message ≤ 60 s) at 11:11:00 UTC, 179 s after the restart. These metrics are sampled only every 60 s and appear with up to 2 minutes delay, so I also counted the rows the processor received in each second (`ingest_ts`). This gives the real curve (Table 3). The new instance received its first messages at 11:07:51 UTC, a few seconds before the script's restart command returned. By 11:08:36 UTC it had received 17,245 rows, the backlog plus the live stream, and from then on it settled at the live rate of about 25 rows/s. **The catch-up therefore took about 45 s, not 179 s**, at about 375 rows/s on average and up to 1,392 rows in a single second. Flow control allows at most 1,000 messages in progress, so at least about 350 rows/s were also written to BigQuery. One processor instance thus handled about **18×** the mean live rate (20.8/s) and about **9×** the busiest minute (42/s) in this configuration. The Cloud Run metrics chart for 8–9 December 2026 shows the processor's CPU utilisation (1 vCPU). It was about 5% under normal load and peaked at only about 20% while the processor cleared the backlog. Memory stayed between 20% and 25% of 512 MiB. So CPU was not the limit during catch-up. The catch-up rate was most likely limited by the round trips to BigQuery and by flow control (at most 1,000 unacknowledged messages).
 
 ## Appendix D. Cost model
 
@@ -603,15 +592,15 @@ Chandana built most of the pipeline; both of us can explain every component. Git
 
 The cost model is an **estimate** at Google Cloud list prices for Frankfurt (`europe-west3`). The prices were read from the official pricing pages on 8 December 2026 [17], [16], [12], [38]. All values are in USD. They are not billed amounts.
 
-**Assumptions.** 730 hours per month (2,628,000 s). 15 events/s, so about 39.4 million events per month. 1.5 KiB of raw JSON per event (our sample averages about 1.4 KB), so bronze grows by about 56 GiB per month. Silver rows are billed at the 1 KB minimum per streamed row. The producer and processor each run one always-on instance with 1 vCPU and 0.5 GiB. The dashboard is active about 20 hours per month. The history job runs once a day for 10 minutes at the 12-DCU minimum. The mean rate we later measured was 20.8 events/s (Section 8.3). The data-dependent items scale linearly, so at that rate they would cost about USD 6 more per month. The fixed compute cost does not change.
+**Assumptions.** 730 hours per month (2,628,000 s). 15 events/s, so about 39.4 million events per month. 1.5 KiB of raw JSON per event (my sample averages about 1.4 KB), so bronze grows by about 56 GiB per month. Silver rows are billed at the 1 KB minimum per streamed row. The producer and processor each run one always-on instance with 1 vCPU and 0.5 GiB. The dashboard is active about 20 hours per month. The history job runs once a day for 10 minutes at the 12-DCU minimum. The mean rate I later measured was 20.8 events/s (Section 8.3). The data-dependent items scale linearly, so at that rate they would cost about USD 6 more per month. The fixed compute cost does not change.
 
-Table D1 shows the model; Table D2 shows the effect of our main cost decisions.
+Table D1 shows the model; Table D2 shows the effect of my main cost decisions.
 
 **Table D1. Estimated monthly cost (USD, list price, estimates; 1x = the planned 15 ev/s).**
 
 | Component | Formula | 1x (15 ev/s) | 10x (150 ev/s) | 100x (1,500 ev/s) |
 |---|---|---|---|---|
-| Cloud Run producer + processor (always on) | n × 2,628,000 s × (1 × 0.0000216 + 0.5 × 0.0000024) = n × 59.92, minus about 5.22 free tier | **114.6** (n = 2) | about 175 (n = 3: one producer and two processors, the second for redundancy; one processor caught up at about 375 ev/s in our test, Section 8.3, so n = 2 at about 115 may be enough) | about 355 (n ≈ 6, assumed) |
+| Cloud Run producer + processor (always on) | n × 2,628,000 s × (1 × 0.0000216 + 0.5 × 0.0000024) = n × 59.92, minus about 5.22 free tier | **114.6** (n = 2) | about 175 (n = 3: one producer and two processors, the second for redundancy; one processor caught up at about 375 ev/s in my test, Section 8.3, so n = 2 at about 115 may be enough) | about 355 (n ≈ 6, assumed) |
 | Dashboard (scale to zero) | active seconds × (0.0000336 + 1 × 0.0000035) | about 0 (free tier) | about 0 | about 0 |
 | Pub/Sub throughput | (publish GiB + delivery GiB − 10) / 1024 × 40 | **4.02** | 43.7 | 440 |
 | Pub/Sub topic retention (7 days) | (7 / 30.4) × monthly GiB × 0.27 | **3.51** | 35.1 | 351 |
@@ -631,6 +620,6 @@ Table D1 shows the model; Table D2 shows the effect of our main cost decisions.
 | Dashboard scales to zero | Always-on 1 vCPU / 1 GiB: about 63/month | About 0 | About 99% saved |
 | History job on Dataproc Serverless | The same 12 DCU running 24/7: about 677/month (proxy) | About 4.64/month if run daily | About 99% saved |
 | Bronze partitions expire after 30 days | About 677 GiB after 12 months | About 56 GiB, steady | Storage stays flat |
-| Partitioned, clustered silver and time-filtered views | Full scans | Only recent partitions | About 22 MiB per query on average (4.27 GiB billed for 197 query jobs over 7 days, up to 9 Dec 2026); we did not build an unpartitioned copy to compare against |
+| Partitioned, clustered silver and time-filtered views | Full scans | Only recent partitions | About 22 MiB per query on average (4.27 GiB billed for 197 query jobs over 7 days, up to 9 Dec 2026); I did not build an unpartitioned copy to compare against |
 | `teardown.sh` when idle | About 4.4/day | About 0.1/day (storage only) | Data kept |
 

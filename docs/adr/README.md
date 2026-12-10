@@ -32,6 +32,6 @@ each ADR. Free tiers and discounts change; check your own billing before quoting
 ## Adding a new ADR
 
 1. Copy the structure of an existing file and use the next number (`0009-short-title.md`).
-2. Start with Status "Proposed"; change it to "Accepted" once the team agrees.
+2. Start with Status "Proposed"; change it to "Accepted" once it is decided.
 3. Never rewrite an accepted ADR to change the decision. Write a new one and set the old one to
    "Superseded by ADR 00xx".

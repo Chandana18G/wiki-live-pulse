@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** December 2026
-- **Deciders:** Chandana, Dinesh
+- **Deciders:** Chandana
 
 ## Context
 
@@ -17,7 +17,7 @@ Two classic patterns exist for this kind of system:
 - **Kappa** (Kreps [3]): there is only one processing path, the stream. To reprocess, you replay
   the retained log through the same code.
 
-The team has two people and a few weeks, so the number of code paths matters.
+The project is built by one developer in a few weeks, so the number of code paths matters.
 
 ## Decision
 

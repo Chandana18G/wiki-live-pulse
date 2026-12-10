@@ -28,7 +28,7 @@ C4Context
   title System Context: Wikipedia Live Pulse
 
   Person(viewer, "Dashboard viewer", "Lecturer, classmates or anyone with the public URL")
-  Person(team, "Project team", "Chandana and Dinesh: develop, deploy and operate")
+  Person(team, "Developer", "Chandana: develops, deploys and operates")
 
   System(wlp, "Wikipedia Live Pulse", "Streams Wikipedia edits into BigQuery and shows edits per minute, bot share, top pages and spikes")
 

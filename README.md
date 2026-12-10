@@ -32,7 +32,7 @@ and when do unusual spikes in edit activity happen?
 | Spikes (z > 3) | 29 of 1,440 minutes; bursts are far more common than a normal distribution predicts |
 | Billed cost | USD 6.49 for 1–9 Dec, fully covered by education credits |
 
-Details and method: [report, section 8](docs/report/report.md#8-evaluation). Raw CSVs: `scripts/run_evaluation.sh`.
+Details and method: [report, section 8](docs/report/report.md#8-evaluation). Recorded results: [`evaluation/results/`](evaluation/results/); re-run with `scripts/run_evaluation.sh`.
 
 ## Architecture (Kappa + Medallion)
 
@@ -75,7 +75,7 @@ Wikipedia EventStreams (SSE)
 | `.github/workflows/` | CI: runs `pytest` (with Java + PySpark) on every push and pull request to `main` |
 | `scripts/` | Data-quality and evaluation runners, access test, peek subscriber |
 | `scripts/ops/` | Replay demo, backlog-drain test, monitoring alerts, dead-letter inspection |
-| `evaluation/results/` | CSV output of `run_evaluation.sh` |
+| `evaluation/results/` | Recorded measurements of 9 and 10 Dec 2026; `run_evaluation.sh` also writes CSV files here |
 | `data/sample/` | 50 real sample events |
 
 ## Deploy to GCP (from Google Cloud Shell, no local installs)
@@ -210,3 +210,7 @@ Full records with alternatives and trade-offs: [docs/adr/](docs/adr/README.md).
 
 [Wikimedia EventStreams](https://wikitech.wikimedia.org/wiki/Event_Platform/EventStreams),
 stream `recentchange`. Public, no API key; a descriptive User-Agent is required.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

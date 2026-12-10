@@ -69,8 +69,8 @@ Wikipedia EventStreams (SSE)
 | `dashboard/` | Streamlit dashboard (Cloud Run); `DEMO_MODE=1` runs it without GCP |
 | `batch/` | PySpark history job for Dataproc Serverless + `run_history.sh` |
 | `infra/` | `setup.sh`, `deploy.sh`, `teardown.sh` |
-| `docs/` | Report draft, architecture diagram + C4 diagrams, architecture decision records |
-| `tests/` | 35 unit tests (transform, processor, producer, dashboard, PySpark history job, SQL files) |
+| `docs/` | Project report, architecture diagram + C4 diagrams, architecture decision records |
+| `tests/` | 37 unit tests (transform, processor, producer, dashboard, PySpark history job, SQL files) |
 | `.github/workflows/` | CI: runs `pytest` (with Java + PySpark) on every push and pull request to `main` |
 | `scripts/` | Data-quality and evaluation runners, access test, peek subscriber |
 | `scripts/ops/` | Replay demo, backlog-drain test, monitoring alerts, dead-letter inspection |
@@ -110,12 +110,16 @@ Wikipedia EventStreams (SSE)
    SQL-only alternative: `bq query --use_legacy_sql=false < sql/03_history.sql`.
 7. After an hour or more of data, check and measure the pipeline:
    ```bash
+   bash scripts/ops/setup_monitoring.sh     # alert policies + monitoring dashboard (run first)
    bash scripts/run_quality_checks.sh       # 9 data-quality checks, exits 1 if one fails
    bash scripts/run_evaluation.sh           # latency p50/p95/p99, throughput, duplicates -> evaluation/results/
    bash scripts/ops/replay_demo.sh          # Pub/Sub seek: raw rows grow, deduplicated count stays the same
    bash scripts/ops/backlog_test.sh         # pause processor 10 min, measure drain rate
-   bash scripts/ops/setup_monitoring.sh     # alert policies + monitoring dashboard
+   bash scripts/ops/dlq_inspect.sh          # count and preview dead-lettered messages
    ```
+   **Careful:** `backlog_test.sh` pauses the *live* processor (run it inside `tmux`, so a
+   Cloud Shell disconnect does not interrupt it), and `replay_demo.sh` writes real duplicates.
+   A replay of 20 minutes or more pushes raw duplicates over the 1% data-quality limit for 24 hours.
    See [scripts/ops/README.md](scripts/ops/README.md) for expected output.
 8. When you don't need it running, remove the Cloud Run services (data is kept):
    `bash infra/teardown.sh`.
@@ -151,7 +155,7 @@ PowerShell: set variables before the command, e.g. `$env:DRY_RUN=1; $env:MAX_EVE
 or for the dashboard `cd dashboard; pip install -r requirements.txt; $env:DEMO_MODE=1; streamlit run app.py`.
 
 With Docker Desktop: `docker compose up --build` runs the producer against a local Pub/Sub
-emulator, a `peek` service that prints each message (health check: http://localhost:8080),
+emulator (producer health check: http://localhost:8080), a `peek` service that prints each message,
 and the dashboard in demo mode at http://localhost:8501.
 
 ## Configuration

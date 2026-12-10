@@ -57,7 +57,7 @@ gcloud pubsub topics describe "$TOPIC" >/dev/null 2>&1 || \
   gcloud pubsub topics create "$TOPIC" --message-retention-duration=7d
 gcloud pubsub subscriptions describe "$SUBSCRIPTION" >/dev/null 2>&1 || \
   gcloud pubsub subscriptions create "$SUBSCRIPTION" --topic="$TOPIC" \
-    --ack-deadline=60 --message-retention-duration=7d
+    --ack-deadline=60 --message-retention-duration=7d --retain-acked-messages
 
 # Dead-letter topic: a message that keeps failing (nacked by the processor) is moved
 # there after DLQ_MAX_ATTEMPTS deliveries instead of being retried forever. Retries back

@@ -45,7 +45,7 @@ Expected output: `created ...` lines on the first run and `updated ...` / `exist
 
 ## 2. `replay_demo.sh`: Kappa replay and idempotency
 
-1. Checks replay prerequisites. `infra/setup.sh` gives the topic 7-day retention, but it does not set `retainAckedMessages` on the subscription. If that setting is off, the script turns it on with `gcloud pubsub subscriptions update wiki-edits-processor --retain-acked-messages`. Per the [replay docs](https://cloud.google.com/pubsub/docs/replay-overview), topic retention alone is enough to replay older acked messages. The subscription setting only keeps messages acked **from the moment it is enabled**. If the topic had no retention, the script would stop and ask you to re-run it after N+1 minutes.
+1. Checks replay prerequisites. `infra/setup.sh` gives the topic 7-day retention and (since 10 Dec 2026) sets `retainAckedMessages` on the subscription. If that setting is off on an older deployment, the script turns it on with `gcloud pubsub subscriptions update wiki-edits-processor --retain-acked-messages`. Per the [replay docs](https://cloud.google.com/pubsub/docs/replay-overview), topic retention alone is enough to replay older acked messages. The subscription setting only keeps messages acked **from the moment it is enabled**. If the topic had no retention, the script would stop and ask you to re-run it after N+1 minutes.
 2. Window = Pub/Sub publish time (`publish_ts`) from now−N min to now−2 min. The last 2 minutes are left out because those rows may still be in flight.
 3. Counts `silver_edits` rows, distinct `event_id`s and `silver_edits_dedup` rows in the window (BEFORE).
 4. Runs `gcloud pubsub subscriptions seek wiki-edits-processor --time=<now−N min>`.

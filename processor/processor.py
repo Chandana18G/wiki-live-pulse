@@ -197,12 +197,16 @@ def run_from_pubsub(batcher: Batcher):
     while not stop_event.wait(30):
         log.info("silver rows written: %d (skipped %d, failed batches %d)",
                  stats["written"], stats["skipped"], stats["failed_batches"])
-    future.cancel()  # stop pulling; wait for running callbacks to finish
+    # Flush (write + ack) while the subscriber can still send acks, then stop
+    # pulling. Messages that arrive after this flush stay unacked and are simply
+    # redelivered later (a duplicate at worst, never a loss). Cloud Run allows
+    # only 10 s after SIGTERM, so keep the wait short.
+    batcher.flush()
+    future.cancel()
     try:
-        future.result(timeout=30)
+        future.result(timeout=5)
     except Exception:  # noqa: BLE001 - cancelled futures raise; that's expected
         pass
-    batcher.flush()
 
 
 def _handle_signal(signum, _frame):

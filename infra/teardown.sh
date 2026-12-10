@@ -20,3 +20,5 @@ for s in wiki-producer wiki-processor wiki-dashboard; do
   fi
 done
 echo "Cloud Run services removed (data kept). Redeploy any time with: bash infra/deploy.sh"
+echo "Note: if setup_monitoring.sh was run, the 'processor has no running instance' alert"
+echo "now fires until you redeploy. Disable it in Cloud Monitoring > Alerting if that is unwanted."

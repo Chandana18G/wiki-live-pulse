@@ -10,7 +10,7 @@
 --   duplicate rate in raw silver   <= 1 %  (Pub/Sub is at-least-once, a few repeats are normal)
 --   duplicates in the dedup view   = 0
 --   ts in the future               ts > ingest_ts + 5 min   (clock skew)
---   absurd ts / ingest_ts gap      ts > ingest_ts + 1 hour  (parsing or unit errors, e.g. ms vs s)
+--   absurdly old ts                ingest_ts > ts + 1 day   (parsing or unit errors, e.g. ms vs s)
 --   freshness                      newest ingest_ts at most 10 minutes old
 
 -- 1. event_id is NULL or empty (the column is NOT NULL, but '' would still get in).
@@ -57,13 +57,14 @@ WHERE ts >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 HOUR)
 
 UNION ALL
 
--- 5. ingest_ts earlier than ts by an absurd amount (> 1 hour): not clock skew any more,
---    but a broken timestamp (wrong unit, wrong time zone, garbage in the source).
+-- 5. ts absurdly OLD compared with ingest_ts (> 1 day): a live stream never delivers
+--    day-old edits, so this is a broken timestamp (wrong unit, wrong time zone, garbage).
+--    (A ts far in the FUTURE is already caught by check 4.)
 SELECT
-  'ingest_ts_before_ts_absurd'                     AS check_name,
-  COUNTIF(ingest_ts < TIMESTAMP_SUB(ts, INTERVAL 1 HOUR)) AS failed_rows,
+  'ts_absurdly_old'                                AS check_name,
+  COUNTIF(ingest_ts > TIMESTAMP_ADD(ts, INTERVAL 1 DAY)) AS failed_rows,
   COUNT(*)                                         AS total_rows,
-  COUNTIF(ingest_ts < TIMESTAMP_SUB(ts, INTERVAL 1 HOUR)) = 0 AS passed
+  COUNTIF(ingest_ts > TIMESTAMP_ADD(ts, INTERVAL 1 DAY)) = 0 AS passed
 FROM wiki.silver_edits
 WHERE ts >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 HOUR)
 
@@ -107,8 +108,9 @@ WHERE ts >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 HOUR)
 UNION ALL
 
 -- 9. Bronze vs silver reconciliation over the last hour of ingest_ts. Bronze stores every
---    event, silver only edits (no canaries, no log/new-page events), and the processor
---    writes bronze before silver, so silver <= bronze. failed_rows = silver rows in excess
+--    published event (the producer already drops non-edits and canaries, so these are
+--    edits) and the processor writes bronze before silver, so silver <= bronze; they
+--    differ only by rows silver cannot parse (e.g. a missing meta.id). failed_rows = silver rows in excess
 --    of bronze, total_rows = bronze rows. Silver is filtered on ts (24 h) for partition
 --    pruning; bronze is partitioned on ingest_ts, so its ingest_ts filter prunes it.
 SELECT

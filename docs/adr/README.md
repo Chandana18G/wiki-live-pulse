@@ -7,6 +7,10 @@ Context, Decision, Consequences**, plus **Alternatives considered** and referenc
 
 The architecture overview and diagrams are in [`../architecture/`](../architecture/README.md).
 
+**Note on rates.** The ADRs were written with a planned rate of about 15 events/s (about 1.3 million
+edits/day), which is also the basis of the cost model. On 9 December 2026 we measured 20.8 events/s
+(about 1.8 million/day). The decisions do not change; the data-dependent costs rise by about USD 6/month.
+
 | No. | Decision | Status |
 |---|---|---|
 | [0001](0001-kappa-over-lambda.md) | Kappa architecture instead of Lambda | Accepted |

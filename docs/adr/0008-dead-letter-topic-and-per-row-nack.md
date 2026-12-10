@@ -59,8 +59,8 @@ Negative / trade-offs:
 - **A long outage moves healthy data to the DLQ.** If BigQuery is down for more than about two
   hours, good messages reach 15 attempts and are dead-lettered. They must be republished by hand.
 - **Alerting is a separate step.** `scripts/ops/setup_monitoring.sh` creates Cloud Monitoring
-  alerts on dead-lettered messages and on `oldest_unacked_message_age` [2]; until it has been run,
-  nobody is notified when messages land in the DLQ.
+  alerts on dead-lettered messages and on `oldest_unacked_message_age` [2]; until it has been run with
+  `NOTIFY_EMAIL` set, nobody is notified (without it, incidents appear only in the console).
 - **Delivery attempts are approximate** in Pub/Sub, and they reset after a seek [1], [3].
 - If bronze succeeds but silver fails for the same message, the message is nacked and bronze is
   written again on retry. Bronze then holds a duplicate, which the `event_id` dedup absorbs.

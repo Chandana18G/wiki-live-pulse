@@ -57,7 +57,7 @@ def to_silver(event: dict, ingest_ts: str, publish_ts: str | None = None):
     Three timestamps make per-stage latency measurable:
       ts          event time (Wikipedia)        -> publish_ts: source + producer stage
       publish_ts  Pub/Sub publish time (server) -> ingest_ts : Pub/Sub + processor stage
-      ingest_ts   processor time before writing
+      ingest_ts   time the processor received the message (before batching)
     """
     if event.get("type") != "edit" or is_canary(event):
         return None

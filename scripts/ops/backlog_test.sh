@@ -89,12 +89,12 @@ echo "   original: $THROTTLE_FLAG --min-instances $ORIG_MIN --max-instances $ORI
 PAUSED=0
 restore() {
   [[ "$PAUSED" == "1" ]] || return 0
-  PAUSED=0
   echo
   echo "== Restoring $PROCESSOR_SERVICE: --scaling=auto $THROTTLE_FLAG --min-instances $ORIG_MIN --max-instances $ORIG_MAX"
   retry gcloud run services update "$PROCESSOR_SERVICE" --region "$REGION" --scaling=auto --quiet
   retry gcloud run services update "$PROCESSOR_SERVICE" --region "$REGION" \
     "$THROTTLE_FLAG" --min-instances "$ORIG_MIN" --max-instances "$ORIG_MAX" --quiet
+  PAUSED=0   # only after both updates succeeded, so the exit trap can still retry
   echo "   restored at $(utc_now)"
 }
 on_exit() {
@@ -107,6 +107,7 @@ on_exit() {
 }
 trap on_exit EXIT
 trap 'exit 130' INT TERM
+trap 'exit 129' HUP   # Cloud Shell disconnect: still restore the processor (better: run inside tmux)
 
 echo "phase,wall_utc,undelivered,undelivered_point_utc,oldest_age_s,oldest_age_point_utc" >"$CSV"
 sample() {   # sample <phase>: one line to screen and CSV; sets U, U_AT, AGE, AGE_AT
@@ -136,7 +137,10 @@ while (( $(date -u +%s) < end )); do
 done
 
 # ------------------------------------------------------------------ restore + drain
-restore
+if ! restore; then
+  echo "!! RESTORE FAILED. Run: gcloud run services update $PROCESSOR_SERVICE --region $REGION --scaling=auto $THROTTLE_FLAG --min-instances $ORIG_MIN --max-instances $ORIG_MAX" >&2
+  exit 1
+fi
 RESUME_AT="$(utc_now)"
 RESUME_EPOCH="$(epoch_of "$RESUME_AT")"
 DRAINED_AT=""

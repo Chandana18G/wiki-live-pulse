@@ -76,7 +76,17 @@ class Sink:
             raise SystemExit("PROJECT_ID is required (or set DRY_RUN=1)")
         from google.cloud import pubsub_v1  # imported here so dry runs need no GCP library
 
-        self.publisher = pubsub_v1.PublisherClient()
+        # Bound the publisher's in-memory queue. The library default ignores its
+        # own limits, so a slow Pub/Sub could grow memory without limit in a
+        # 512 MiB container. BLOCK makes send() wait instead.
+        flow = pubsub_v1.types.PublishFlowControl(
+            message_limit=1000,
+            byte_limit=10 * 1024 * 1024,
+            limit_exceeded_behavior=pubsub_v1.types.LimitExceededBehavior.BLOCK,
+        )
+        self.publisher = pubsub_v1.PublisherClient(
+            publisher_options=pubsub_v1.types.PublisherOptions(flow_control=flow)
+        )
         self.topic_path = self.publisher.topic_path(PROJECT_ID, TOPIC_ID)
         if CREATE_TOPIC:
             self._ensure_topic()
@@ -103,16 +113,19 @@ class Sink:
             wiki=str(event.get("wiki", "")),
             bot=str(bool(event.get("bot"))).lower(),
         )
-        future.add_done_callback(self._on_done)
+        event_id = (event.get("meta") or {}).get("id", "?")
+        future.add_done_callback(lambda f: self._on_done(f, event_id))
 
     @staticmethod
-    def _on_done(future):
+    def _on_done(future, event_id="?"):
         try:
             future.result()
             stats["published"] += 1
         except Exception as exc:  # noqa: BLE001 - log and keep going
+            # The client has already retried. The event is not re-read from the
+            # stream (last_id has moved on), so log its id for the record.
             stats["failed"] += 1
-            log.warning("Publish failed: %s", exc)
+            log.warning("Publish failed for event %s: %s", event_id, exc)
 
     def close(self):
         if self.publisher is not None:
@@ -187,7 +200,7 @@ def run():
                     break
                 stats["reconnects"] += 1
                 log.warning("Stream error (%s); reconnecting in %ds", exc, backoff)
-                time.sleep(backoff)
+                stop_event.wait(backoff)  # wakes up at once on SIGTERM
                 backoff = min(backoff * 2, 60)
     finally:
         sink.close()

@@ -57,7 +57,7 @@ def test_quality_checks_return_documented_columns():
 def test_quality_checks_cover_the_required_checks():
     text = QUALITY.read_text(encoding="utf-8")
     for name in ("null_or_empty_event_id", "duplicate_event_id_raw_silver",
-                 "duplicate_event_id_dedup_view", "ts_in_future", "ingest_ts_before_ts_absurd",
+                 "duplicate_event_id_dedup_view", "ts_in_future", "ts_absurdly_old",
                  "bytes_changed_mismatch", "canary_rows_in_dedup_view",
                  "freshness_minutes_since_last_ingest", "bronze_vs_silver_last_hour"):
         assert f"'{name}'" in text, name

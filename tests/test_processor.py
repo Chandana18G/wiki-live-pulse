@@ -143,3 +143,39 @@ if __name__ == "__main__":
         t()
         print("ok ", t.__name__)
     print(f"{len(tests)} tests passed")
+
+
+class _FakeBQ:
+    """Fake bigquery.Client: returns the given row errors per table, or raises."""
+
+    def __init__(self, bronze_errors=(), silver_errors=(), silver_raises=False):
+        self.bronze_errors, self.silver_errors = list(bronze_errors), list(silver_errors)
+        self.silver_raises = silver_raises
+
+    def insert_rows_json(self, table, rows, row_ids=None, skip_invalid_rows=False):
+        assert skip_invalid_rows and row_ids == [r["event_id"] for r in rows]
+        if table.endswith("silver"):
+            if self.silver_raises:
+                raise RuntimeError("BigQuery unavailable")
+            return self.silver_errors
+        return self.bronze_errors
+
+
+def _real_sink(client):
+    sink = object.__new__(processor.Sink)  # skip __init__ (no cloud)
+    sink.client, sink.bronze, sink.silver = client, "p.wiki.bronze", "p.wiki.silver"
+    return sink
+
+
+def test_real_sink_maps_a_rejected_silver_row_back_to_its_message():
+    # bronze positions: 0 = non-edit (no silver row), 1 and 2 = edits
+    bronze = [{"event_id": "a"}, {"event_id": "b"}, {"event_id": "c"}]
+    silver = [{"event_id": "b"}, {"event_id": "c"}]
+    sink = _real_sink(_FakeBQ(silver_errors=[{"index": 1, "errors": ["bad"]}]))
+    assert sink.write(bronze, silver, silver_pos=[1, 2]) == {2}
+
+
+def test_real_sink_fails_the_whole_batch_if_silver_raises_after_bronze():
+    bronze = [{"event_id": "a"}, {"event_id": "b"}]
+    sink = _real_sink(_FakeBQ(silver_raises=True))
+    assert sink.write(bronze, [{"event_id": "b"}], silver_pos=[1]) == {0, 1}

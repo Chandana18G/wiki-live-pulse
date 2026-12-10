@@ -27,7 +27,7 @@ publish every edit twice.
 
 | Service | Settings | Reason |
 |---|---|---|
-| producer | `--no-cpu-throttling --min-instances 1 --max-instances 1`, 1 vCPU, 512 MiB, not public | The SSE loop must run all the time; exactly one reader avoids double publishing. |
+| producer | `--no-cpu-throttling --min-instances 1 --max-instances 1`, 1 vCPU, 512 MiB, not public | The SSE loop must run all the time; normally one reader avoids double publishing (Cloud Run can briefly exceed the limit, e.g. during a redeploy; dedup on `event_id` removes those duplicates). |
 | processor | same as producer | The StreamingPull loop must run all the time; one instance easily handles 15 msg/s. |
 | dashboard | `--cpu-throttling --min-instances 0 --max-instances 2`, 1 vCPU, 1 GiB, session affinity, 3600 s timeout, public | Request-driven; costs nothing when nobody looks. |
 
@@ -38,7 +38,7 @@ and both handle `SIGTERM` to flush and stop cleanly when Cloud Run replaces an i
 
 Positive:
 - The pipeline keeps running 24/7 with no external trigger, and data is always fresh.
-- Exactly one producer means no duplicate publishing from the source side.
+- One producer means almost no duplicate publishing from the source side (a brief overlap during a redeploy is possible and handled by dedup).
 - **Dashboard scale to zero saves about $63 per month** compared with an always-on 1 vCPU / 1 GiB
   instance at Frankfurt list price, about 99% of its cost [2].
 

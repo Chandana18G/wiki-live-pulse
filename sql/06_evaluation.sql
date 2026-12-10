@@ -11,12 +11,14 @@
 -- @query: latency_percentiles
 -- (a) End-to-end latency in seconds, split into stages:
 --       source_to_publish   = publish_ts - ts         Wikimedia -> producer -> Pub/Sub
---       publish_to_bigquery = ingest_ts  - publish_ts Pub/Sub -> processor -> BigQuery
+--       publish_to_processor = ingest_ts - publish_ts  Pub/Sub -> processor (before batching)
 --       total               = ingest_ts  - ts         end to end
 --     Only rows with publish_ts (rows written before 04_migrations.sql have NULL).
 --     Uses the dedup view, i.e. the FIRST delivery of each event (redeliveries would
 --     otherwise inflate the tail). APPROX_QUANTILES(x, 100)[OFFSET(n)] = n-th percentile.
---     Note: ts has 1-second resolution at the source, so values below ~1 s are noise.
+--     ts = meta.dt, Wikimedia's event-intake time, with millisecond precision.
+--     ingest_ts = when the processor RECEIVED the message, before batching: the batch
+--     wait (<= 2 s) and the BigQuery insert are not included.
 WITH d AS (
   SELECT ts, publish_ts, ingest_ts
   FROM wiki.silver_edits_dedup
@@ -29,7 +31,7 @@ lat AS (
   FROM d,
   UNNEST([
     STRUCT('1_source_to_publish'   AS name, TIMESTAMP_DIFF(publish_ts, ts, MILLISECOND) / 1000 AS seconds),
-    STRUCT('2_publish_to_bigquery' AS name, TIMESTAMP_DIFF(ingest_ts, publish_ts, MILLISECOND) / 1000 AS seconds),
+    STRUCT('2_publish_to_processor' AS name, TIMESTAMP_DIFF(ingest_ts, publish_ts, MILLISECOND) / 1000 AS seconds),
     STRUCT('3_total'               AS name, TIMESTAMP_DIFF(ingest_ts, ts, MILLISECOND) / 1000 AS seconds)
   ]) AS stage
 )
@@ -64,7 +66,7 @@ SELECT
   ROUND(AVG(edits), 1)                           AS avg_events_per_min,
   ROUND(MAX(edits) / 60, 2)                      AS peak_events_per_sec,
   MAX(edits)                                     AS peak_events_per_min,
-  ARRAY_AGG(minute ORDER BY edits DESC LIMIT 1)[OFFSET(0)] AS peak_minute
+  ARRAY_AGG(minute ORDER BY edits DESC LIMIT 1)[SAFE_OFFSET(0)] AS peak_minute
 FROM per_minute;
 
 

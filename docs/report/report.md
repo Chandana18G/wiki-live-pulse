@@ -111,7 +111,7 @@ The medallion pattern organises data in bronze (raw), silver (cleaned) and gold 
 
 ### 3.5 Why serverless services
 
-We picked services that match the NIST characteristics of on-demand self-service, rapid elasticity and measured service [24]. Cloud Run runs our own containers as a fully managed service, the result of Google's path from Borg to Kubernetes [25], [26]; Pub/Sub and BigQuery are fully managed; Dataproc Serverless runs Spark without a cluster and charges only while it runs [27]. We also considered **Dataflow**, which implements the Dataflow Model with windows and watermarks [28]. Our per-event work is stateless and all windowing happens in SQL, so a streaming Dataflow job would add a second set of always-running workers without a clear benefit at about 20 events per second. It remains the scale-up path; its at-least-once mode suits sinks with downstream deduplication like ours [29].
+We picked services that match the NIST characteristics of on-demand self-service, rapid elasticity and measured service [24]. Cloud Run runs our own containers as a fully managed service, the result of Google's path from Borg to Kubernetes [25], [26]; Pub/Sub and BigQuery are fully managed; Dataproc Serverless runs Spark without a cluster and charges only while it runs [27]. We also considered **Dataflow**, which implements the Dataflow Model with windows and watermarks [28]. Our per-event work is stateless and all windowing happens in SQL, so a streaming Dataflow job would add a second set of always-running workers without a clear benefit at about 20 events per second. It remains the scale-up path; its at-least-once mode suits sinks with downstream deduplication like ours [29]. For the same reason we did not use the optional platforms Confluent Kafka or Databricks: Pub/Sub already gives a replayable log without brokers or partitions to manage, and BigQuery with Dataproc Serverless covers SQL and Spark, so either would add a second account, bill and set of operations without a benefit at our volume.
 
 ## 4. System design
 
@@ -189,13 +189,13 @@ The history job is a PySpark program [13], [31] on Dataproc Serverless, submitte
 
 *Author: Dinesh (Dockerfiles and Docker Compose: Chandana)*
 
-The producer, processor and dashboard each have a Dockerfile based on `python:3.12-slim` [32] with a non-root user. Locally, `docker compose up --build` runs the producer against the Pub/Sub emulator plus the dashboard in demo mode, with no cloud access. In the cloud, `infra/setup.sh` (safe to re-run) creates Pub/Sub with the dead-letter topic, the BigQuery objects, Artifact Registry and one service account per component; `infra/deploy.sh` builds each image with Cloud Build and deploys it to Cloud Run. The producer and processor run as always-on workers (`--no-cpu-throttling`, one instance, 1 vCPU, 512 MiB, not public), because their loops need CPU outside HTTP requests [33]. The dashboard scales from 0 to 2 instances. `infra/teardown.sh` deletes the three services and keeps all data; it is our main cost switch.
+The producer, processor and dashboard each have a Dockerfile based on `python:3.12-slim` [32] with a non-root user. Locally, `docker compose up --build` runs the producer, the processor (printing rows instead of writing to BigQuery) and the dashboard in demo mode against the Pub/Sub emulator, with no cloud access. In the cloud, `infra/setup.sh` (safe to re-run) creates Pub/Sub with the dead-letter topic, the BigQuery objects, Artifact Registry and one service account per component; `infra/deploy.sh` builds each image with Cloud Build and deploys it to Cloud Run. The producer and processor run as always-on workers (`--no-cpu-throttling`, one instance, 1 vCPU, 512 MiB, not public), because their loops need CPU outside HTTP requests [33]. The dashboard scales from 0 to 2 instances. `infra/teardown.sh` deletes the three services and keeps all data; it is our main cost switch.
 
 ### 5.8 Tests and continuous integration (`tests/`, `.github/workflows/tests.yml`)
 
 *Author: Chandana*
 
-The repository has 37 unit tests in six files. The most important ones check the reliability rules: a message is acked only after a successful write, a failed write leads to nacks, only the message of a rejected row is nacked, and canaries and non-edits reach bronze only. Further tests cover the transformation, the producer filter, the dashboard's column contracts, the PySpark job and the SQL files (every silver query has a partition filter). GitHub Actions runs them with Python 3.12, Java 17 and PySpark 3.5 on every push, without any Google Cloud credentials.
+The repository has 38 unit tests in six files. The most important ones check the reliability rules: a message is acked only after a successful write, a failed write leads to nacks, only the message of a rejected row is nacked, and canaries and non-edits reach bronze only. Further tests cover the transformation, the producer filter, the dashboard's column contracts, the PySpark job and the SQL files (every silver query has a partition filter). GitHub Actions runs them with Python 3.12, Java 17 and PySpark 3.5 on every push, without any Google Cloud credentials.
 
 ---
 
@@ -361,7 +361,7 @@ Actual billed cost for the deployment period: the Billing overview for 1–9 Dec
 
 The producer and processor are not public (`--no-allow-unauthenticated`). Only the read-only dashboard is public, so the course can open it without a Google login. The system has no secrets of its own: the stream needs no key, services use their attached service accounts, so no key files exist in code or images, and CI has no Google Cloud credentials. Images run as a non-root user.
 
-User names are personal data. They are kept only in raw form: in bronze, whose partitions expire after 30 days, and in Pub/Sub retention for 7 days. Silver, gold and the dashboard never contain them, because the analysis needs only the bot flag. This follows the GDPR's data-minimisation principle [42].
+User names are personal data. They are kept only in raw form: in bronze, whose partitions expire after 30 days, and in Pub/Sub retention for 7 days. Silver, gold and the dashboard never contain them, because the analysis needs only the bot flag. This follows the GDPR's data-minimisation principle [40].
 
 **Known gaps.** The processor's `bigquery.dataEditor` and the dashboard's `bigquery.dataViewer` are granted at project level. So the public dashboard's service account could technically read `bronze_events`, which contains user names, and the processor could delete any table. Narrowing both to the `wiki` dataset, and giving the dashboard access only to the gold views (authorized views), would close this. The history job and Cloud Build use the Compute Engine default service account; a dedicated account would be tighter.
 
@@ -375,17 +375,17 @@ User names are personal data. They are kept only in raw form: in bronze, whose p
 
 1. **Legacy streaming inserts.** Google now recommends the Storage Write API [30], [39]. At 1x the difference is only about USD 6 per month (estimate), but it grows with load.
 2. **Single producer.** The last event id is kept only in memory. After a container restart the producer reconnects at the live position, so edits during the gap can be missed. Storing the id in a small table or in Cloud Storage would close this gap.
-3. **Workers on Cloud Run services.** The producer and processor are long-running loops deployed as *services* with a health endpoint. Cloud Run worker pools, generally available since April 2026, are built for this kind of background work [40] and are cheaper: about USD 37 instead of about USD 60 per worker per month in Frankfurt, which would lower the 1x total from about USD 134 to about USD 89 (estimate).
+3. **Workers on Cloud Run services.** The producer and processor are long-running loops deployed as *services* with a health endpoint. Cloud Run worker pools, generally available since April 2026, are built for this kind of background work [41] and are cheaper: about USD 37 instead of about USD 60 per worker per month in Frankfurt, which would lower the 1x total from about USD 134 to about USD 89 (estimate).
 4. **Dedup horizon.** `silver_edits_dedup` looks back 2 days, so a replay of older data would leave duplicates outside the live window. The history job dedups over its full 30 days.
-5. **Simple spike detector.** The z-score ignores the daily rhythm and assumes roughly normal counts, so bot batches trigger spikes. A median-based modified z-score (flag at |M| > 3.5) would be more robust [44]. In the first hour of the 24-hour view the baseline is also shorter than 60 minutes.
+5. **Simple spike detector.** The z-score ignores the daily rhythm and assumes roughly normal counts, so bot batches trigger spikes. A median-based modified z-score (flag at |M| > 3.5) would be more robust [42]. In the first hour of the 24-hour view the baseline is also shorter than 60 minutes.
 6. **Bash instead of declarative infrastructure.** `setup.sh` is idempotent, but unlike Terraform it does not detect drift.
 7. **Short measurement window.** The evaluation covers about two hours of per-stage latency data (08:38–10:39 UTC on 9 December) and queries over the preceding 24 hours. We did not check completeness end to end (for example against the MediaWiki API) or the quotas for 100x load, and weekly patterns are not covered.
 
 ### 10.2 Future work
 
-Move the processor to the **Storage Write API** [39] and run both workers as **worker pools** [40], scaled on the Pub/Sub backlog with Google's external autoscaler [43]; **persist the last event id** so the producer resumes exactly after a restart; compare each minute with the same time on previous days for **better anomaly detection**; and describe the infrastructure in **Terraform**. Monitoring exists: `scripts/ops/setup_monitoring.sh` created four alert policies (dead letters, old unacked messages, no running processor, 5xx bursts) and a health dashboard on 9 December 2026, but no e-mail channel is attached yet; the next step is to attach one and run the data-quality checks on a schedule.
+Move the processor to the **Storage Write API** [39] and run both workers as **worker pools** [41], scaled on the Pub/Sub backlog with Google's external autoscaler [43]; **persist the last event id** so the producer resumes exactly after a restart; compare each minute with the same time on previous days for **better anomaly detection**; and describe the infrastructure in **Terraform**. Monitoring exists: `scripts/ops/setup_monitoring.sh` created four alert policies (dead letters, old unacked messages, no running processor, 5xx bursts) and a health dashboard on 9 December 2026, but no e-mail channel is attached yet; the next step is to attach one and run the data-quality checks on a schedule.
 
-We deliberately did **not** build Pub/Sub exactly-once delivery, which works only for same-region pull subscribers, adds latency and would still not make the BigQuery write exactly-once [41]; exactly-once BigQuery writes with committed streams, which add much complexity for the same counts [39]; or Dataflow (Section 3.5). A simpler alternative we did not evaluate is a **Pub/Sub BigQuery subscription**, which writes messages straight into a table with no subscriber code and is also at-least-once [45]. It cannot build our typed silver row or drop the user name before storage, so it could only replace the bronze path.
+We deliberately did **not** build Pub/Sub exactly-once delivery, which works only for same-region pull subscribers, adds latency and would still not make the BigQuery write exactly-once [44]; exactly-once BigQuery writes with committed streams, which add much complexity for the same counts [39]; or Dataflow (Section 3.5). A simpler alternative we did not evaluate is a **Pub/Sub BigQuery subscription**, which writes messages straight into a table with no subscriber code and is also at-least-once [45]. It cannot build our typed silver row or drop the user name before storage, so it could only replace the bronze path.
 
 ---
 
@@ -399,7 +399,7 @@ Wikipedia Live Pulse shows that a small Kappa pipeline on managed Google Cloud s
 - **G2 No data loss: met in our tests.** Pub/Sub held 14,878 messages while the processor was paused, one instance caught up in about 45 s, and the dead-letter topic stayed empty. A producer restart remains a risk, and end-to-end completeness was not measured.
 - **G3 Correct counts: met.** All 0.74% raw duplicates came from our replay test; normal operation produced 21 redeliveries in 25 hours, and the deduplicated view had none.
 - **G4 Low cost: met.** About USD 134 a month at list price, 85% of it for two always-on workers that `teardown.sh` removes when idle; the bill for 1–9 December was USD 6.49, covered by credits.
-- **G5 Reproducibility: met.** The same containers run locally and in the cloud, and 37 tests run on every push.
+- **G5 Reproducibility: met.** The same containers run locally and in the cloud, and 38 tests run on every push.
 - **G6 Privacy: met for the analysis tables.** User names stay only in raw form in bronze (30 days) and Pub/Sub (7 days); the dashboard's project-level read grant is a known gap. The next steps are a better anomaly baseline, faster BigQuery writes, a persisted producer bookmark and worker pools, all on the same single processing path.
 
 ## 12. Contributions
@@ -504,21 +504,23 @@ Chandana built most of the pipeline; both of us can explain every component. Git
 
 [39] Google Cloud, "Introduction to the Storage Write API (gRPC)," *BigQuery Documentation*. [Online]. Available: https://docs.cloud.google.com/bigquery/docs/write-api-grpc (accessed Dec. 8, 2026).
 
-[40] Google Cloud, "Deploy worker pools," *Cloud Run Documentation*. [Online]. Available: https://docs.cloud.google.com/run/docs/deploy-worker-pools (accessed Dec. 8, 2026).
+[40] "Regulation (EU) 2016/679 of the European Parliament and of the Council (General Data Protection Regulation)," *Off. J. Eur. Union*, vol. L 119, pp. 1–88, May 2016, Art. 5(1)(c).
 
-[41] Google Cloud, "Exactly-once delivery," *Pub/Sub Documentation*. [Online]. Available: https://docs.cloud.google.com/pubsub/docs/exactly-once-delivery (accessed Dec. 8, 2026).
+[41] Google Cloud, "Deploy worker pools," *Cloud Run Documentation*. [Online]. Available: https://docs.cloud.google.com/run/docs/deploy-worker-pools (accessed Dec. 8, 2026).
 
-[42] "Regulation (EU) 2016/679 of the European Parliament and of the Council (General Data Protection Regulation)," *Off. J. Eur. Union*, vol. L 119, pp. 1–88, May 2016, Art. 5(1)(c).
+[42] NIST/SEMATECH, "Detection of outliers," in *e-Handbook of Statistical Methods*, sec. 1.3.5.17. [Online]. Available: https://www.itl.nist.gov/div898/handbook/eda/section3/eda35h.htm (accessed Dec. 10, 2026).
 
 [43] Google Cloud, "Autoscale worker pools based on Pub/Sub queue volume," *Cloud Run Documentation*. [Online]. Available: https://docs.cloud.google.com/run/docs/tutorials/autoscale-workerpools-pubsub (accessed Dec. 10, 2026).
 
-[44] NIST/SEMATECH, "Detection of outliers," in *e-Handbook of Statistical Methods*, sec. 1.3.5.17. [Online]. Available: https://www.itl.nist.gov/div898/handbook/eda/section3/eda35h.htm (accessed Dec. 10, 2026).
+[44] Google Cloud, "Exactly-once delivery," *Pub/Sub Documentation*. [Online]. Available: https://docs.cloud.google.com/pubsub/docs/exactly-once-delivery (accessed Dec. 8, 2026).
 
 [45] Google Cloud, "BigQuery subscriptions," *Pub/Sub Documentation*. [Online]. Available: https://docs.cloud.google.com/pubsub/docs/bigquery (accessed Dec. 10, 2026).
 
 ---
 
 ## Appendix A. Data dictionary
+
+*Authors: both*
 
 **Table A1. Fields of the `recentchange` event used by the pipeline.**
 
@@ -556,6 +558,8 @@ Chandana built most of the pipeline; both of us can explain every component. Git
 
 ## Appendix B. Failure modes and service accounts
 
+*Authors: both*
+
 **Table B1. Failure modes and how the system reacts.**
 
 | Failure | What happens | Data lost? |
@@ -583,6 +587,8 @@ Chandana built most of the pipeline; both of us can explain every component. Git
 
 ## Appendix C. Test records
 
+*Author: Chandana*
+
 **Duplicate classification (Section 7.3).** We classified every extra copy for event times from 8 December, 10:00 to 9 December, 11:00 UTC (query of 10 December 2026, `scripts/run_review_queries.sh`). A copy written during the replay test (10:41–10:43 UTC) counts as replay. Otherwise, a copy with the same Pub/Sub publish time as the first copy is a Pub/Sub redelivery, and a copy with a new publish time was published twice by the producer. Result: 13,345 replay copies, 21 Pub/Sub redeliveries, no events published twice. The raw output is in `evaluation/results/review_queries_2026-12-10.md`.
 
 **Replay test (Section 7.5).** `scripts/ops/replay_demo.sh` tests this: after a seek over a fixed window, raw silver grows and deduplicated silver stays the same. We ran it on 9 December 2026. The subscription was rewound 10 minutes, to 10:31:19 UTC. The script counted the rows published between 10:31:19 and 10:39:19 UTC; it leaves out the last 2 minutes so that rows still arriving do not distort the count. Before the seek, this window held 10,945 raw silver rows, 10,945 distinct event IDs and 10,945 deduplicated rows. After the seek, raw silver held 21,890 rows (+10,945): every message was delivered and written a second time. Distinct event IDs and deduplicated rows stayed at 10,945 (+0). All re-delivered rows had been written by the first check, 39 s after the seek, so the processor caught up in under 40 s. Over the whole rewound 10 minutes the replay wrote 13,345 copies (Section 7.3), so the processor handled at least about 340 messages/s on a warm instance. The test therefore passed: a replay changes no deduplicated count. Topic retention is the replay source. As a precaution, the script also switched on `retain-acked-messages` (7 days) on the subscription; `infra/setup.sh` now sets it too, and it adds an estimated USD 3.5 per month, shown separately in Table D1.
@@ -592,6 +598,8 @@ Chandana built most of the pipeline; both of us can explain every component. Git
 **Headroom (backlog-drain test).** `scripts/ops/backlog_test.sh` pauses the processor for 10 minutes so a backlog builds up, then resumes it and records Pub/Sub's backlog metrics every 30 s [37]. We ran it on 9 December 2026. The processor was paused from 10:57:23 to 11:08:01 UTC (10.6 min), and the backlog peaked at 14,878 messages. Pub/Sub's metrics showed it drained (oldest unacked message ≤ 60 s) at 11:11:00 UTC, 179 s after the restart. These metrics are sampled only every 60 s and appear with up to 2 minutes delay, so we also counted the rows the processor received in each second (`ingest_ts`). This gives the real curve (Table 3). The new instance received its first messages at 11:07:51 UTC, a few seconds before the script's restart command returned. By 11:08:36 UTC it had received 17,245 rows, the backlog plus the live stream, and from then on it settled at the live rate of about 25 rows/s. **The catch-up therefore took about 45 s, not 179 s**, at about 375 rows/s on average and up to 1,392 rows in a single second. Flow control allows at most 1,000 messages in progress, so at least about 350 rows/s were also written to BigQuery. One processor instance thus handled about **18×** the mean live rate (20.8/s) and about **9×** the busiest minute (42/s) in this configuration. The Cloud Run metrics chart for 8–9 December 2026 shows the processor's CPU utilisation (1 vCPU). It was about 5% under normal load and peaked at only about 20% while the processor cleared the backlog. Memory stayed between 20% and 25% of 512 MiB. So CPU was not the limit during catch-up. The catch-up rate was most likely limited by the round trips to BigQuery and by flow control (at most 1,000 unacknowledged messages).
 
 ## Appendix D. Cost model
+
+*Author: Chandana*
 
 The cost model is an **estimate** at Google Cloud list prices for Frankfurt (`europe-west3`). The prices were read from the official pricing pages on 8 December 2026 [17], [16], [12], [38]. All values are in USD. They are not billed amounts.
 

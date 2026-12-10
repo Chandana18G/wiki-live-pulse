@@ -71,7 +71,7 @@ Wikipedia EventStreams (SSE)
 | `batch/` | PySpark history job for Dataproc Serverless + `run_history.sh` |
 | `infra/` | `setup.sh`, `deploy.sh`, `teardown.sh` |
 | `docs/` | Project report, architecture diagram + C4 diagrams, architecture decision records |
-| `tests/` | 37 unit tests (transform, processor, producer, dashboard, PySpark history job, SQL files) |
+| `tests/` | 38 unit tests (transform, processor, producer, dashboard, PySpark history job, SQL files) |
 | `.github/workflows/` | CI: runs `pytest` (with Java + PySpark) on every push and pull request to `main` |
 | `scripts/` | Data-quality and evaluation runners, access test, peek subscriber |
 | `scripts/ops/` | Replay demo, backlog-drain test, monitoring alerts, dead-letter inspection |
@@ -156,9 +156,16 @@ DEMO_MODE=1 streamlit run app.py                                      # dashboar
 PowerShell: set variables before the command, e.g. `$env:DRY_RUN=1; $env:MAX_EVENTS=20; python producer.py`
 or for the dashboard `cd dashboard; pip install -r requirements.txt; $env:DEMO_MODE=1; streamlit run app.py`.
 
-With Docker Desktop: `docker compose up --build` runs the producer against a local Pub/Sub
-emulator (producer health check: http://localhost:8080), a `peek` service that prints each message,
-and the dashboard in demo mode at http://localhost:8501.
+With Docker Desktop: `docker compose up --build` runs all three of our components as containers
+against a local Pub/Sub emulator, with no Google Cloud access:
+- **producer**: reads the live Wikipedia stream and publishes to the emulator (health: http://localhost:8080)
+- **processor**: pulls from the emulator and builds the bronze and silver rows; with `DRY_RUN=1` it
+  prints them instead of writing to BigQuery (health: http://localhost:8081)
+- **dashboard**: demo mode with generated data at http://localhost:8501
+
+If port 8085 is already taken on your machine, start it with another host port for the emulator,
+e.g. `PUBSUB_HOST_PORT=18085 docker compose up --build` (PowerShell: `$env:PUBSUB_HOST_PORT=18085`).
+`scripts/peek_subscriber.py` is a small extra subscriber for looking at raw messages.
 
 ## Configuration
 

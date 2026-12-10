@@ -1,4 +1,6 @@
-# Local stack: Pub/Sub emulator + producer + a peek subscriber + the dashboard in demo mode.
+# Local stack: Pub/Sub emulator + producer + processor + the dashboard in demo mode.
+# The processor runs with DRY_RUN=1: it pulls from the emulator, builds the bronze and
+# silver rows and prints them instead of writing to BigQuery.
 # Nothing here talks to Google Cloud.   Run:  docker compose up --build
 #   producer health check: http://localhost:8080
 #   dashboard (demo data):  http://localhost:8501
@@ -7,7 +9,7 @@ services:
     image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
     command: gcloud beta emulators pubsub start --host-port=0.0.0.0:8085 --project=local-project
     ports:
-      - "8085:8085"
+      - "${PUBSUB_HOST_PORT:-8085}:8085"   # set PUBSUB_HOST_PORT if 8085 is taken
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8085"]
       interval: 5s
@@ -27,15 +29,17 @@ services:
       pubsub:
         condition: service_healthy
 
-  peek:
-    build: ./producer      # same image: it already has the Pub/Sub library
-    command: python peek_subscriber.py
-    volumes:
-      - ./scripts/peek_subscriber.py:/app/peek_subscriber.py:ro
+  processor:
+    build: ./processor
     environment:
       PUBSUB_EMULATOR_HOST: pubsub:8085
       PROJECT_ID: local-project
       TOPIC_ID: wiki-edits
+      SUBSCRIPTION_ID: wiki-edits-processor
+      CREATE_SUBSCRIPTION: "1"
+      DRY_RUN: "1"         # print silver rows instead of writing to BigQuery
+    ports:
+      - "8081:8080"        # processor health check: http://localhost:8081
     depends_on:
       - producer
 

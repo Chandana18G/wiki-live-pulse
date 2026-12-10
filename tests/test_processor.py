@@ -179,3 +179,18 @@ def test_real_sink_fails_the_whole_batch_if_silver_raises_after_bronze():
     bronze = [{"event_id": "a"}, {"event_id": "b"}]
     sink = _real_sink(_FakeBQ(silver_raises=True))
     assert sink.write(bronze, [{"event_id": "b"}], silver_pos=[1]) == {0, 1}
+
+
+def test_ensure_subscription_waits_for_the_topic_then_creates_it():
+    from google.api_core.exceptions import NotFound
+
+    class FakeSubscriber:
+        calls = 0
+
+        def create_subscription(self, name, topic):
+            FakeSubscriber.calls += 1
+            if FakeSubscriber.calls < 3:
+                raise NotFound("topic not yet created")
+
+    processor.ensure_subscription(FakeSubscriber(), "projects/p/subscriptions/s", wait=0)
+    assert FakeSubscriber.calls == 3

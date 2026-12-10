@@ -30,6 +30,10 @@ sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 PROJECT_ID = os.getenv("PROJECT_ID", "")
 SUBSCRIPTION_ID = os.getenv("SUBSCRIPTION_ID", "wiki-edits-processor")
+TOPIC_ID = os.getenv("TOPIC_ID", "wiki-edits")
+# Local Docker Compose only: create the subscription on the Pub/Sub emulator.
+# On GCP, infra/setup.sh creates it (with the dead-letter policy).
+CREATE_SUBSCRIPTION = os.getenv("CREATE_SUBSCRIPTION", "0") == "1"
 DATASET = os.getenv("BQ_DATASET", "wiki")
 BRONZE_TABLE = os.getenv("BQ_BRONZE_TABLE", "bronze_events")
 SILVER_TABLE = os.getenv("BQ_SILVER_TABLE", "silver_edits")
@@ -185,11 +189,31 @@ def run_from_file(batcher: Batcher):
     log.info("File done: %d silver rows, %d skipped", stats["written"], stats["skipped"])
 
 
+def ensure_subscription(subscriber, sub_path, attempts=30, wait=2.0):
+    """Create the subscription if it is missing (local emulator only).
+    Waits for the producer to create the topic first."""
+    from google.api_core.exceptions import AlreadyExists, NotFound
+
+    topic_path = f"projects/{PROJECT_ID}/topics/{TOPIC_ID}"
+    for _ in range(attempts):
+        try:
+            subscriber.create_subscription(name=sub_path, topic=topic_path)
+            log.info("Created subscription %s", sub_path)
+            return
+        except AlreadyExists:
+            return
+        except NotFound:  # topic not there yet
+            time.sleep(wait)
+    raise SystemExit(f"Topic {topic_path} not found; is the producer running?")
+
+
 def run_from_pubsub(batcher: Batcher):
     from google.cloud import pubsub_v1
 
     subscriber = pubsub_v1.SubscriberClient()
     sub_path = subscriber.subscription_path(PROJECT_ID, SUBSCRIPTION_ID)
+    if CREATE_SUBSCRIPTION:
+        ensure_subscription(subscriber, sub_path)
     flow = pubsub_v1.types.FlowControl(max_messages=2 * BATCH_SIZE)
     future = subscriber.subscribe(sub_path, callback=lambda m: handle(m.data, batcher, m), flow_control=flow)
     log.info("Listening on %s", sub_path)

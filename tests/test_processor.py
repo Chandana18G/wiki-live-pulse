@@ -181,8 +181,25 @@ def test_real_sink_fails_the_whole_batch_if_silver_raises_after_bronze():
     assert sink.write(bronze, [{"event_id": "b"}], silver_pos=[1]) == {0, 1}
 
 
-def test_ensure_subscription_waits_for_the_topic_then_creates_it():
-    from google.api_core.exceptions import NotFound
+def test_ensure_subscription_waits_for_the_topic_then_creates_it(monkeypatch):
+    # CI has no Google libraries: provide a stand-in google.api_core.exceptions module.
+    import types
+
+    class NotFound(Exception):
+        pass
+
+    class AlreadyExists(Exception):
+        pass
+
+    exc = types.ModuleType("google.api_core.exceptions")
+    exc.NotFound, exc.AlreadyExists = NotFound, AlreadyExists
+    api_core = types.ModuleType("google.api_core")
+    api_core.exceptions = exc
+    google = types.ModuleType("google")
+    google.api_core = api_core
+    for name, mod in {"google": google, "google.api_core": api_core,
+                      "google.api_core.exceptions": exc}.items():
+        monkeypatch.setitem(sys.modules, name, mod)
 
     class FakeSubscriber:
         calls = 0

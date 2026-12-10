@@ -407,7 +407,7 @@ Wikipedia Live Pulse shows that a small Kappa pipeline on managed Google Cloud s
 
 *Author: Chandana*
 
-This is my individual report. I designed, implemented, deployed and evaluated all components described in it: the producer, the processor with its dead-letter and retry policy, the BigQuery tables, migrations and gold views, spike detection, the Streamlit dashboard, the PySpark history job, the Dockerfiles and Docker Compose setup, the deployment scripts and IAM, the tests and CI, the architecture diagram, and all measurements in Section 8. The repository's Git history (32 commits, 27 November to 10 December 2026) is under my Git identity. I can explain every component.
+This is my individual report. I designed, implemented, deployed and evaluated all components described in it: the producer, the processor with its dead-letter and retry policy, the BigQuery tables, migrations and gold views, spike detection, the Streamlit dashboard, the PySpark history job, the Dockerfiles and Docker Compose setup, the deployment scripts and IAM, the tests and CI, the architecture diagram, and all measurements in Section 8. All commits in the repository's Git history (27 November to 10 December 2026) are under my Git identity. I can explain every component.
 
 **Use of AI tools.** I used an AI assistant (Claude, Anthropic) to draft and debug parts of the code, to check designs against the Google Cloud documentation and to structure and language-edit this report. I made the architecture decisions, ran the deployment and every measurement myself, tested all AI-generated code and verified all facts and references. I take full responsibility for the content.
 

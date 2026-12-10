@@ -21,13 +21,14 @@ and when do unusual spikes in edit activity happen?
 | Measure | Result |
 |---|---|
 | Throughput | 1,796,549 edits in 24 h, mean **20.8 edits/s**, peak 42 edits/s (2,521 in one minute) |
-| Latency, Wikipedia save → processor | p50 **0.49 s**, p95 **0.94 s**, p99 **1.14 s** (162,488 events) |
+| Latency, Wikimedia event time → processor | p50 **0.49 s**, p95 **0.94 s**, p99 **1.14 s** (162,488 events) |
 | Freshness | newest row 2 s old |
 | Data quality | **9/9 checks passed**; 0 dead-lettered messages |
-| Duplicates | 0.74% in raw silver (mostly from the replay test), **0** after dedup |
-| Replay (Pub/Sub seek, 10 min) | 10,945 events re-delivered, deduplicated counts unchanged → **PASS** |
-| Backlog test | 10.6 min pause → 14,878 messages queued, drained in 179 s → about **5× headroom** at ~20% CPU |
-| Bot share | 44.9% of all edits (Commons 79.6%, Wikidata 7.0%, English Wikipedia 32.3%) |
+| Duplicates | 0.74% in raw silver, all from the replay test; **21 in 25 h** in normal operation; **0** after dedup |
+| Late events (> 2 min) | **0.000%** of 1,866,480 edits in normal operation; no clock skew seen |
+| Replay (Pub/Sub seek, 10 min) | 13,345 events written a second time, deduplicated counts unchanged → **PASS** |
+| Backlog test | 10.6 min pause → 14,878 messages queued; one instance caught up in **about 45 s** (about 375 rows/s, peak 1,392/s) → about **18× the mean rate** at ~20% CPU |
+| Bot-flagged share | 44.9% of all edits (Commons 79.6%, Wikidata 7.0%, English Wikipedia 32.3%) |
 | Spikes (z > 3) | 29 of 1,440 minutes; bursts are far more common than a normal distribution predicts |
 | Billed cost | USD 6.49 for 1–9 Dec, fully covered by education credits |
 
@@ -116,6 +117,7 @@ Wikipedia EventStreams (SSE)
    bash scripts/ops/replay_demo.sh          # Pub/Sub seek: raw rows grow, deduplicated count stays the same
    bash scripts/ops/backlog_test.sh         # pause processor 10 min, measure drain rate
    bash scripts/ops/dlq_inspect.sh          # count and preview dead-lettered messages
+   bash scripts/run_review_queries.sh       # duplicate causes, per-second drain curve, late share
    ```
    **Careful:** `backlog_test.sh` pauses the *live* processor (run it inside `tmux`, so a
    Cloud Shell disconnect does not interrupt it), and `replay_demo.sh` writes real duplicates.

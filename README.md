@@ -5,11 +5,11 @@
 Real-time analytics of Wikipedia edits on Google Cloud Platform.
 Course project for *Cloud Computing and Data Architectures*, 2026.
 
-**Author:** Chandana
+**Team:** Chandana Gurusiddappa (design, code, deployment, evaluation, report) and Dinesh Swaminathan (presents security and the advantages and disadvantages of the design)
 
 **Live dashboard** (while deployed): https://wiki-dashboard-604993684742.europe-west3.run.app
 
-**Docs:** [report](docs/report/report.md) · [architecture (C4)](docs/architecture/README.md) · [design decisions (ADRs)](docs/adr/README.md) · [ops scripts](scripts/ops/README.md)
+**Docs:** [team report](docs/report/report.md) · [report appendices](docs/report/appendices.md) · [architecture (C4)](docs/architecture/README.md) · [design decisions (ADRs)](docs/adr/README.md) · [ops scripts](scripts/ops/README.md)
 
 ## Question
 

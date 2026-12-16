@@ -5,7 +5,7 @@
 Real-time analytics of Wikipedia edits on Google Cloud Platform.
 Course project for *Cloud Computing and Data Architectures*, 2026.
 
-**Team:** Chandana Gurusiddappa (design, code, deployment, evaluation, report) and Dinesh Swaminathan (presents security and the advantages and disadvantages of the design)
+**Team:** Chandana Gurusiddappa (design, code, deployment, evaluation, report) and Dinesh Swaminathan (security, advantages and disadvantages of the design)
 
 **Live dashboard** (while deployed): https://wiki-dashboard-604993684742.europe-west3.run.app
 

@@ -330,7 +330,7 @@ The cost model is an **estimate** at Google Cloud list prices for Frankfurt, rea
 
 ## 9. Security and IAM
 
-*Author: Chandana. Presented by Dinesh Swaminathan.*
+*Author: Dinesh Swaminathan*
 
 ### 9.1 Least privilege with one service account per component
 
@@ -348,7 +348,7 @@ User names are personal data. They are kept only in raw form: in bronze, whose p
 
 ## 10. Advantages, disadvantages and future work
 
-*Author: Chandana. Presented by Dinesh Swaminathan.*
+*Author: Dinesh Swaminathan*
 
 ### 10.1 Advantages of the chosen design
 
@@ -391,8 +391,8 @@ This is the single report of our two-person team. Table 5 shows who did what.
 
 | Team member | Contribution |
 |---|---|
-| Chandana Gurusiddappa | Design, implementation, deployment and evaluation of all components: the producer, the processor with its dead-letter and retry policy, the BigQuery tables, migrations and gold views, spike detection, the Streamlit dashboard, the PySpark history job, the Dockerfiles and Docker Compose setup, the deployment scripts and IAM, the tests and CI, the architecture diagram and all measurements in Section 8. Wrote this report. Presents the system, the live demo and the results. |
-| Dinesh Swaminathan | Presents security and IAM (Section 9) and the advantages and disadvantages of the design (Section 10). |
+| Chandana Gurusiddappa | Design, implementation, deployment and evaluation of all components: the producer, the processor with its dead-letter and retry policy, the BigQuery tables, migrations and gold views, spike detection, the Streamlit dashboard, the PySpark history job, the Dockerfiles and Docker Compose setup, the deployment scripts and IAM, the tests and CI, the architecture diagram and all measurements in Section 8. Wrote all sections of this report except Sections 9 and 10. Presents the system, the live demo and the results. |
+| Dinesh Swaminathan | Author of Section 9 (security and IAM) and Section 10 (advantages, disadvantages and future work); presents both. |
 
 All commits in the repository's Git history (27 November to 10 December 2026) are under Chandana's Git identity.
 

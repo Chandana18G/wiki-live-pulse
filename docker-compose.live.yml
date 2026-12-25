@@ -1,0 +1,61 @@
+# Local LIVE demo without Google Cloud: the real Wikipedia stream, end to end on this computer.
+#   producer  -> Pub/Sub emulator -> processor -> SQLite file (instead of BigQuery) -> dashboard
+# Same producer and processor code as in the cloud; only the storage is local.
+#   Run:        docker compose -f docker-compose.live.yml up --build
+#   Dashboard:  http://localhost:8501   (live numbers appear after 1-2 minutes)
+#   Stop:       Ctrl+C, then  docker compose -f docker-compose.live.yml down
+services:
+  pubsub:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    command: gcloud beta emulators pubsub start --host-port=0.0.0.0:8085 --project=local-project
+    ports:
+      - "${PUBSUB_HOST_PORT:-8085}:8085"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8085"]
+      interval: 5s
+      retries: 20
+
+  producer:
+    build: ./producer
+    environment:
+      PUBSUB_EMULATOR_HOST: pubsub:8085
+      PROJECT_ID: local-project
+      TOPIC_ID: wiki-edits
+      CREATE_TOPIC: "1"
+      LOG_EVERY: "500"
+    ports:
+      - "8080:8080"
+    depends_on:
+      pubsub:
+        condition: service_healthy
+
+  processor:
+    build: ./processor
+    environment:
+      PUBSUB_EMULATOR_HOST: pubsub:8085
+      PROJECT_ID: local-project
+      TOPIC_ID: wiki-edits
+      SUBSCRIPTION_ID: wiki-edits-processor
+      CREATE_SUBSCRIPTION: "1"
+      LOCAL_DB: /data/wiki.db      # write bronze + silver here instead of BigQuery
+    volumes:
+      - livedata:/data
+    ports:
+      - "8081:8080"
+    depends_on:
+      - producer
+
+  dashboard:
+    build: ./dashboard
+    environment:
+      LOCAL_DB: /data/wiki.db      # read the live data the processor writes
+      PORT: "8080"
+    volumes:
+      - livedata:/data
+    ports:
+      - "8501:8080"
+    depends_on:
+      - processor
+
+volumes:
+  livedata:

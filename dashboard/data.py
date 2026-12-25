@@ -4,6 +4,8 @@ Two sources behind one interface:
 - BigQuery (default): reads only the small gold views/tables, always with explicit columns.
 - Demo mode (DEMO_MODE=1): seeded, realistic fake data, no GCP needed
   (for local runs, screenshots and tests).
+- Local mode (LOCAL_DB=path): real live data that the processor writes to a SQLite
+  file on this computer (docker-compose.live.yml). The SQL below mirrors the gold views.
 
 This module does not import streamlit (so tests can import it); caching lives in app.py.
 google.cloud.bigquery is imported lazily, only when BigQuery is actually used.
@@ -38,9 +40,15 @@ def demo_mode() -> bool:
     return os.getenv("DEMO_MODE", "0").strip().lower() in ("1", "true", "yes")
 
 
+def local_mode() -> bool:
+    return bool(os.getenv("LOCAL_DB", "")) and not demo_mode()
+
+
 def source_label() -> str:
     if demo_mode():
         return "demo data (DEMO_MODE=1)"
+    if local_mode():
+        return f"local SQLite {os.getenv('LOCAL_DB')} (live Wikipedia stream, processed on this computer)"
     return f"BigQuery {PROJECT_ID or '(default project)'}.{DATASET}"
 
 
@@ -53,6 +61,8 @@ def edits_per_minute(minutes: int = 60) -> pd.DataFrame:
     if demo_mode():
         df = _demo_minutes()
         return df[df["minute"] >= _now_minute() - timedelta(minutes=minutes)].reset_index(drop=True)
+    if local_mode():
+        return _local_minutes(timedelta(minutes=minutes))
     return _query(
         f"""
         SELECT minute, edits, bot_edits, human_edits
@@ -65,8 +75,10 @@ def edits_per_minute(minutes: int = 60) -> pd.DataFrame:
 
 def bot_share_hourly() -> pd.DataFrame:
     """Edits and bot share per hour, last 24 hours, oldest first."""
-    if demo_mode():
-        m = _demo_minutes()
+    if demo_mode() or local_mode():
+        m = _demo_minutes() if demo_mode() else _local_minutes(timedelta(hours=24))
+        if m.empty:
+            return pd.DataFrame(columns=COLUMNS["gold_bot_share_hourly"])
         g = m.groupby(m["minute"].dt.floor("h")).agg(edits=("edits", "sum"), bot=("bot_edits", "sum"))
         g["bot_share_pct"] = (100 * g["bot"] / g["edits"]).round(1)
         return g.reset_index().rename(columns={"minute": "hour"})[COLUMNS["gold_bot_share_hourly"]]
@@ -83,6 +95,8 @@ def top_pages_1h() -> pd.DataFrame:
     """Top 10 most-edited articles in the last hour."""
     if demo_mode():
         return _demo_top_pages()
+    if local_mode():
+        return _local_top_pages()
     return _query(
         f"""
         SELECT wiki, title, edits, bot_edits, net_bytes
@@ -95,9 +109,12 @@ def top_pages_1h() -> pd.DataFrame:
 
 def spikes(hours: int = 24) -> pd.DataFrame:
     """Per-minute z-scores for the last `hours` hours (is_spike = z > 3), oldest first."""
-    if demo_mode():
+    if demo_mode() or local_mode():
         # One extra hour so the first minutes of the 24 h have a full 60-minute baseline.
-        df = _score_spikes(_demo_minutes(hours_back=hours + 1))
+        m = _demo_minutes(hours_back=hours + 1) if demo_mode() else _local_minutes(timedelta(hours=hours + 1))
+        if m.empty:
+            return pd.DataFrame(columns=COLUMNS["gold_spikes"])
+        df = _score_spikes(m)
         return df[df["minute"] >= _now_minute() - timedelta(hours=hours)].reset_index(drop=True)
     return _query(
         f"""
@@ -116,6 +133,8 @@ def hourly_history(days: int = 30):
     """
     if demo_mode():
         return _demo_history()[0]
+    if local_mode():
+        return _local_history(days)[0]
     return _query(
         f"""
         SELECT date, hour, edits, bot_edits, bot_share_pct
@@ -131,6 +150,8 @@ def wiki_daily(days: int = 30):
     """Edits and bot share per (date, wiki). Returns None if the table does not exist yet."""
     if demo_mode():
         return _demo_history()[1]
+    if local_mode():
+        return _local_history(days)[1]
     return _query(
         f"""
         SELECT date, wiki, edits, bot_share_pct
@@ -250,6 +271,74 @@ def _query(sql: str, missing_ok: bool = False):
         return _bq().query(sql).to_dataframe()
     except NotFound:
         return None
+
+
+# ---------------------------------------------------------------------------
+# Local SQLite (live data written by the processor with LOCAL_DB)
+# ---------------------------------------------------------------------------
+
+def _local_db():
+    import sqlite3
+
+    path = os.getenv("LOCAL_DB")
+    if not os.path.exists(path):
+        return None  # the processor has not written anything yet
+    return sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)
+
+
+def _local_dedup(since: timedelta) -> str:
+    """Same rule as the silver_edits_dedup view: one row per event_id (first copy), no canary."""
+    cutoff = (datetime.now(timezone.utc) - since).replace(microsecond=0).isoformat()
+    return f"""
+        SELECT s.* FROM silver_edits s
+        JOIN (SELECT event_id, MIN(rowid) AS first FROM silver_edits
+              WHERE ts >= '{cutoff}' GROUP BY event_id) f ON s.rowid = f.first
+        WHERE COALESCE(s.domain, '') != 'canary'
+    """
+
+
+def _local_read(sql: str) -> pd.DataFrame:
+    db = _local_db()
+    if db is None:
+        return pd.DataFrame()
+    try:
+        return pd.read_sql_query(sql, db)
+    finally:
+        db.close()
+
+
+def _local_minutes(since: timedelta) -> pd.DataFrame:
+    df = _local_read(f"""
+        SELECT substr(ts, 1, 16) AS minute, COUNT(*) AS edits,
+               SUM(is_bot) AS bot_edits, SUM(1 - is_bot) AS human_edits
+        FROM ({_local_dedup(since)}) GROUP BY minute ORDER BY minute""")
+    if df.empty:
+        return pd.DataFrame(columns=COLUMNS["gold_edits_per_minute"])
+    df["minute"] = pd.to_datetime(df["minute"], utc=True)
+    return df[COLUMNS["gold_edits_per_minute"]].astype({"edits": "int64", "bot_edits": "int64", "human_edits": "int64"})
+
+
+def _local_top_pages() -> pd.DataFrame:
+    df = _local_read(f"""
+        SELECT wiki, title, COUNT(*) AS edits, SUM(is_bot) AS bot_edits, SUM(bytes_changed) AS net_bytes
+        FROM ({_local_dedup(timedelta(hours=1))}) WHERE namespace = 0
+        GROUP BY wiki, title ORDER BY edits DESC LIMIT 10""")
+    return df if not df.empty else pd.DataFrame(columns=COLUMNS["gold_top_pages_1h"])
+
+
+def _local_history(days: int):
+    """Hourly and per-wiki history; in the cloud the PySpark job builds these tables."""
+    rows = _local_read(f"""
+        SELECT substr(ts, 1, 10) AS date, CAST(substr(ts, 12, 2) AS INTEGER) AS hour, wiki, is_bot
+        FROM ({_local_dedup(timedelta(days=days))})""")
+    if rows.empty:
+        return None, None
+    rows["date"] = pd.to_datetime(rows["date"]).dt.date
+    h = rows.groupby(["date", "hour"]).agg(edits=("is_bot", "size"), bot_edits=("is_bot", "sum")).reset_index()
+    h["bot_share_pct"] = (100 * h["bot_edits"] / h["edits"]).round(1)
+    w = rows.groupby(["date", "wiki"]).agg(edits=("is_bot", "size"), bot=("is_bot", "sum")).reset_index()
+    w["bot_share_pct"] = (100 * w["bot"] / w["edits"]).round(1)
+    return h[COLUMNS["gold_hourly_history"]], w[COLUMNS["gold_wiki_daily"]]
 
 
 # ---------------------------------------------------------------------------

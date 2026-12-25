@@ -10,7 +10,7 @@ COPY transform.py processor.py ./
 ENV PYTHONUNBUFFERED=1 \
     PORT=8080
 
-RUN useradd --create-home appuser
+RUN useradd --create-home appuser && mkdir -p /data && chown appuser /data
 USER appuser
 
 EXPOSE 8080

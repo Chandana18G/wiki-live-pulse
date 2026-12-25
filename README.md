@@ -7,7 +7,13 @@ Course project for *Cloud Computing and Data Architectures*, 2026.
 
 **Team:** Chandana Gurusiddappa (design, code, deployment, evaluation, report) and Dinesh Swaminathan (security, advantages and disadvantages of the design)
 
-**Live dashboard** (while deployed): https://wiki-dashboard-604993684742.europe-west3.run.app
+**Status:** the Google Cloud deployment ran from 7 to 19 December 2026 and is now offline, because the
+education credits ended. You can still run the pipeline with real live edits on your own computer:
+[Run locally](#run-locally).
+
+![Dashboard on Google Cloud, 8 December 2026](docs/images/dashboard-2026-12-08.png)
+
+*The dashboard on Google Cloud, 8 December 2026.*
 
 **Docs:** [team report](docs/report/report.md) · [report appendices](docs/report/appendices.md) · [architecture (C4)](docs/architecture/README.md) · [design decisions (ADRs)](docs/adr/README.md) · [ops scripts](scripts/ops/README.md)
 
@@ -156,6 +162,19 @@ DEMO_MODE=1 streamlit run app.py                                      # dashboar
 PowerShell: set variables before the command, e.g. `$env:DRY_RUN=1; $env:MAX_EVENTS=20; python producer.py`
 or for the dashboard `cd dashboard; pip install -r requirements.txt; $env:DEMO_MODE=1; streamlit run app.py`.
 
+### Live demo with Docker (real Wikipedia edits, no Google Cloud)
+
+```bash
+docker compose -f docker-compose.live.yml up --build     # dashboard: http://localhost:8501
+docker compose -f docker-compose.live.yml down -v        # stop and delete the local data
+```
+
+The first numbers appear after one to two minutes. The producer and processor are the same code as in
+the cloud. Two parts are local: the Pub/Sub emulator replaces Pub/Sub, and a SQLite file replaces
+BigQuery. The dashboard repeats the logic of the gold views on that file.
+
+### Docker without storing data
+
 With Docker Desktop: `docker compose up --build` runs all three of our components as containers
 against a local Pub/Sub emulator, with no Google Cloud access:
 - **producer**: reads the live Wikipedia stream and publishes to the emulator (health: http://localhost:8080)
@@ -184,6 +203,7 @@ e.g. `PUBSUB_HOST_PORT=18085 docker compose up --build` (PowerShell: `$env:PUBSU
 | processor | `SOURCE_FILE` | (empty) | Read a .jsonl file instead of Pub/Sub |
 | dashboard | `BQ_DATASET` | `wiki` | BigQuery dataset to read |
 | dashboard | `DEMO_MODE` | `0` | `1` = generated demo data, no GCP |
+| processor, dashboard | `LOCAL_DB` | (empty) | Path of a SQLite file to use instead of BigQuery (live demo with Docker) |
 
 ## Design decisions
 

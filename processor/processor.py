@@ -38,6 +38,7 @@ DATASET = os.getenv("BQ_DATASET", "wiki")
 BRONZE_TABLE = os.getenv("BQ_BRONZE_TABLE", "bronze_events")
 SILVER_TABLE = os.getenv("BQ_SILVER_TABLE", "silver_edits")
 DRY_RUN = os.getenv("DRY_RUN", "0") == "1"
+LOCAL_DB = os.getenv("LOCAL_DB", "")   # local demo: write to this SQLite file instead of BigQuery
 SOURCE_FILE = os.getenv("SOURCE_FILE", "")
 BATCH_SIZE = int(os.getenv("BATCH_SIZE", "500"))
 FLUSH_SECONDS = float(os.getenv("FLUSH_SECONDS", "2"))
@@ -69,7 +70,47 @@ def start_health_server():
     log.info("Health endpoint on port %d", PORT)
 
 
-# ---------------------------------------------------------------- BigQuery sink
+# ---------------------------------------------------------------- sinks (SQLite, BigQuery)
+class LocalSink:
+    """Local demo sink: the same bronze and silver rows, stored in one SQLite file.
+
+    Used when Google Cloud is not available. It keeps the at-least-once design:
+    rows are only appended here; the dashboard removes duplicates by event_id,
+    like the silver_edits_dedup view in BigQuery.
+    """
+
+    SILVER_COLS = ["event_id", "ts", "wiki", "domain", "title", "namespace", "is_bot", "is_minor",
+                   "length_old", "length_new", "bytes_changed", "revision_new", "publish_ts", "ingest_ts"]
+
+    def __init__(self, path):
+        import sqlite3
+
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        self.db = sqlite3.connect(path, check_same_thread=False, timeout=30)
+        self.db.execute("PRAGMA journal_mode=WAL")   # the dashboard can read while we write
+        self.db.execute("CREATE TABLE IF NOT EXISTS bronze_events (event_id TEXT, ingest_ts TEXT, payload TEXT)")
+        self.db.execute(f"CREATE TABLE IF NOT EXISTS silver_edits ({', '.join(self.SILVER_COLS)})")
+        self.db.execute("CREATE INDEX IF NOT EXISTS silver_ts ON silver_edits (ts)")
+        self.db.commit()
+        self.lock = threading.Lock()
+        log.info("LOCAL_DB: writing bronze and silver rows to %s", path)
+
+    def write(self, bronze_rows, silver_rows, silver_pos) -> set:
+        try:
+            with self.lock, self.db:  # one transaction per batch, one writer at a time
+                self.db.executemany("INSERT INTO bronze_events VALUES (?, ?, ?)",
+                                    [(r["event_id"], r["ingest_ts"], r["payload"]) for r in bronze_rows])
+                self.db.executemany(
+                    f"INSERT INTO silver_edits VALUES ({', '.join('?' * len(self.SILVER_COLS))})",
+                    [tuple(r.get(c) for c in self.SILVER_COLS) for r in silver_rows])
+        except Exception as exc:  # noqa: BLE001 - nack the whole batch, Pub/Sub redelivers
+            log.error("Local write failed: %s", exc)
+            return set(range(len(bronze_rows)))
+        for row in silver_rows[:2]:  # a short live sample in the log, for the demo
+            log.info("saved [%s] bot=%s %s", row["wiki"], row["is_bot"], row["title"])
+        return set()
+
+
 class Sink:
     def __init__(self):
         if DRY_RUN:
@@ -241,7 +282,7 @@ def _handle_signal(signum, _frame):
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
-    batcher = Batcher(Sink())
+    batcher = Batcher(LocalSink(LOCAL_DB) if LOCAL_DB else Sink())
     if SOURCE_FILE:
         run_from_file(batcher)
     else:

@@ -243,6 +243,9 @@ if head_r.button("Refresh now", width="stretch"):
     st.rerun()
 if data.demo_mode():
     st.warning("Demo mode: showing generated sample data, not live BigQuery data.")
+elif data.local_mode():
+    st.info("Local mode: real live Wikipedia edits, processed on this computer with the same producer and "
+            "processor code (Pub/Sub emulator, and a local SQLite file instead of BigQuery).")
 
 live_tab, history_tab = st.tabs(["Live", "History"])
 
